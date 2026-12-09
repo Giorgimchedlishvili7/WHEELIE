@@ -1,0 +1,8 @@
+{
+  "name": "Untitled Wheelie Game",
+  "description": "Side-view stunt dirt bike and e-bike wheelie game with smooth custom bikes, Stunt Park ramps, and a live cross-device global leaderboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

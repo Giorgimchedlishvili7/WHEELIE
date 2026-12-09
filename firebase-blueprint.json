@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public cross-device global leaderboard record for a rider, storing overall best and per-map personal bests.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated user ID owning this leaderboard entry.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Public rider display name.",
+          "minLength": 1,
+          "maxLength": 14
+        },
+        "score": {
+          "type": "integer",
+          "description": "Overall highest score across all maps."
+        },
+        "bike": {
+          "type": "string",
+          "description": "Bike name used for the overall highest score.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "map": {
+          "type": "string",
+          "description": "Map name for the overall highest score.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "bestWheelieTime": {
+          "type": "number",
+          "description": "Longest wheelie time in seconds."
+        },
+        "autumnScore": {
+          "type": "integer",
+          "description": "Best score on AUTUMN map."
+        },
+        "autumnBike": {
+          "type": "string",
+          "description": "Bike used for AUTUMN best score.",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "snowScore": {
+          "type": "integer",
+          "description": "Best score on SNOW map."
+        },
+        "snowBike": {
+          "type": "string",
+          "description": "Bike used for SNOW best score.",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "desertScore": {
+          "type": "integer",
+          "description": "Best score on DESERT map."
+        },
+        "desertBike": {
+          "type": "string",
+          "description": "Bike used for DESERT best score.",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "nightScore": {
+          "type": "integer",
+          "description": "Best score on NIGHT map."
+        },
+        "nightBike": {
+          "type": "string",
+          "description": "Bike used for NIGHT best score.",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "stuntParkScore": {
+          "type": "integer",
+          "description": "Best score on STUNT PARK map."
+        },
+        "stuntParkBike": {
+          "type": "string",
+          "description": "Bike used for STUNT PARK best score.",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the entry was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the entry was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "score",
+        "bike",
+        "map",
+        "bestWheelieTime",
+        "autumnScore",
+        "autumnBike",
+        "snowScore",
+        "snowBike",
+        "desertScore",
+        "desertBike",
+        "nightScore",
+        "nightBike",
+        "stuntParkScore",
+        "stuntParkBike",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/leaderboard/{riderId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Global cross-device leaderboard entries keyed by authenticated rider UID."
+    }
+  }
+}

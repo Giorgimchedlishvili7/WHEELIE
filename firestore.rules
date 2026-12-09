@@ -1,0 +1,125 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidScore(val) {
+      return val is int && val >= 0 && val <= 100000000;
+    }
+
+    function isValidMapBike(val) {
+      return val is string && val.size() >= 0 && val.size() <= 32;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'score', 'bike', 'map', 'bestWheelieTime',
+          'autumnScore', 'autumnBike',
+          'snowScore', 'snowBike',
+          'desertScore', 'desertBike',
+          'nightScore', 'nightBike',
+          'stuntParkScore', 'stuntParkBike',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'score', 'bike', 'map', 'bestWheelieTime',
+          'autumnScore', 'autumnBike',
+          'snowScore', 'snowBike',
+          'desertScore', 'desertBike',
+          'nightScore', 'nightBike',
+          'stuntParkScore', 'stuntParkBike',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 14
+        && isValidScore(data.score)
+        && data.bike is string && data.bike.size() >= 1 && data.bike.size() <= 32
+        && data.map is string && data.map.size() >= 1 && data.map.size() <= 32
+        && data.map in ['AUTUMN', 'SNOW', 'DESERT', 'NIGHT', 'STUNT PARK']
+        && (data.bestWheelieTime is int || data.bestWheelieTime is float)
+        && data.bestWheelieTime >= 0 && data.bestWheelieTime <= 86400
+        && isValidScore(data.autumnScore) && isValidMapBike(data.autumnBike)
+        && isValidScore(data.snowScore) && isValidMapBike(data.snowBike)
+        && isValidScore(data.desertScore) && isValidMapBike(data.desertBike)
+        && isValidScore(data.nightScore) && isValidMapBike(data.nightBike)
+        && isValidScore(data.stuntParkScore) && isValidMapBike(data.stuntParkBike)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isScoreUpdateAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'score', 'bike', 'map', 'bestWheelieTime',
+          'autumnScore', 'autumnBike',
+          'snowScore', 'snowBike',
+          'desertScore', 'desertBike',
+          'nightScore', 'nightBike',
+          'stuntParkScore', 'stuntParkBike',
+          'updatedAt'
+        ])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().score >= existing().score
+        && incoming().autumnScore >= existing().autumnScore
+        && incoming().snowScore >= existing().snowScore
+        && incoming().desertScore >= existing().desertScore
+        && incoming().nightScore >= existing().nightScore
+        && incoming().stuntParkScore >= existing().stuntParkScore
+        && incoming().bestWheelieTime >= existing().bestWheelieTime;
+    }
+
+    function isRenameAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+    }
+
+    match /leaderboard/{riderId} {
+      allow get: if isValidId(riderId);
+
+      allow list: if request.query.limit <= 50;
+
+      allow create: if isOwner(riderId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(riderId)
+        && isValidLeaderboardEntry(incoming())
+        && (isScoreUpdateAction() || isRenameAction());
+
+      allow delete: if isOwner(riderId);
+    }
+  }
+}
