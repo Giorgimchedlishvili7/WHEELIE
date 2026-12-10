@@ -1,4 +1,4 @@
-import { ShoppingBag, X } from 'lucide-react';
+import { KeyRound, ShoppingBag, X } from 'lucide-react';
 import type { BikeSpec, ShopState } from '../game/types';
 
 interface ShopModalProps {
@@ -8,11 +8,12 @@ interface ShopModalProps {
   shop: ShopState;
   onEquip: (index: number) => void;
   onBuy: (index: number) => void;
+  onOpenCodes?: () => void;
   onClose: () => void;
 }
 
 export function ShopModal(props: ShopModalProps) {
-  const { open, bikes, currentBikeIndex, shop, onEquip, onBuy, onClose } = props;
+  const { open, bikes, currentBikeIndex, shop, onEquip, onBuy, onOpenCodes, onClose } = props;
   if (!open) return null;
 
   const isOwned = (b: BikeSpec) => b.price === 0 || shop.owned.includes(b.id);
@@ -33,15 +34,28 @@ export function ShopModal(props: ShopModalProps) {
             <ShoppingBag className="w-5 h-5 text-amber-400" />
             <h2 className="font-display text-xl font-black text-amber-300">Bike Garage</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Bike Garage"
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold border border-stone-700 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-            Close
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenCodes ? (
+              <button
+                type="button"
+                onClick={onOpenCodes}
+                aria-label="Secret Codes"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold border border-amber-400/50 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Codes
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Bike Garage"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-bold border border-stone-700 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              Close
+            </button>
+          </div>
         </div>
 
         <p className="text-xs text-stone-400 mb-3">

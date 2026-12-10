@@ -4,6 +4,8 @@ export type BikeStyleType =
   | 'stark_varg'
   | 'surron'
   | 'ebox_pit'
+  | 'kawasaki'
+  | 'golf_cart'
   | 'corn_ebike'
   | 'mtb_300';
 
@@ -172,6 +174,7 @@ export interface ShopState {
   owned: string[];
   inf: boolean;
   secret: boolean;
+  golf?: boolean;
   shown: number;
 }
 

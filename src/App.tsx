@@ -15,6 +15,7 @@ import {
   HELMETS,
   MAPS,
   PHYSICS,
+  SECRET_GOLF_CART,
   SECRET_MTB_BIKE,
   TRICKS,
   ZERO_POSE,
@@ -110,10 +111,11 @@ function loadShopState(): ShopState {
       owned: Array.isArray(sv.owned) ? sv.owned : [],
       inf: !!sv.inf,
       secret: !!sv.secret,
+      golf: !!sv.golf,
       shown: Math.floor(Number(sv.money) || 0),
     };
   } catch {
-    return { money: 0, owned: [], inf: false, secret: false, shown: 0 };
+    return { money: 0, owned: [], inf: false, secret: false, golf: false, shown: 0 };
   }
 }
 
@@ -127,11 +129,13 @@ export default function App() {
   const statusToastRef = useRef<HTMLDivElement>(null);
   const btnShopRef = useRef<HTMLButtonElement>(null);
 
-  // Initial saved shop + secret bike
+  // Initial saved shop + secret bikes
   const initialShop = useMemo(() => loadShopState(), []);
-  const [bikes, setBikes] = useState<BikeSpec[]>(() =>
-    initialShop.secret ? [...BIKES, SECRET_MTB_BIKE] : [...BIKES],
-  );
+  const [bikes, setBikes] = useState<BikeSpec[]>(() => [
+    ...BIKES,
+    ...(initialShop.secret ? [SECRET_MTB_BIKE] : []),
+    ...(initialShop.golf ? [SECRET_GOLF_CART] : []),
+  ]);
   const bikesRef = useRef<BikeSpec[]>(bikes);
   bikesRef.current = bikes;
 
@@ -1609,7 +1613,8 @@ export default function App() {
   // Secret code submit
   const handleSecretSubmit = (code: string) => {
     setPwOpen(false);
-    if (code === '6767') {
+    const cleanCode = code.trim().toLowerCase();
+    if (cleanCode === '6767') {
       shopRef.current.secret = true;
       persistShop();
       setBikes((prev) => {
@@ -1623,7 +1628,21 @@ export default function App() {
         if (idx >= 0) equipBikeIndex(idx, true);
       }, 0);
       showToast('NEW BIKE UNLOCKED: MTB 300!', 'text-violet-300');
-    } else if (code === '0412') {
+    } else if (cleanCode === 'golf') {
+      shopRef.current.golf = true;
+      persistShop();
+      setBikes((prev) => {
+        if (prev.some((b) => b.id === 'golf_cart')) return prev;
+        const next = [...prev, SECRET_GOLF_CART];
+        bikesRef.current = next;
+        return next;
+      });
+      setTimeout(() => {
+        const idx = bikesRef.current.findIndex((b) => b.id === 'golf_cart');
+        if (idx >= 0) equipBikeIndex(idx, true);
+      }, 0);
+      showToast('NEW RIDE UNLOCKED: GOLF CART!', 'text-amber-300');
+    } else if (cleanCode === '0412') {
       shopRef.current.inf = true;
       persistShop();
       updateShopButtonText();
@@ -2005,6 +2024,10 @@ export default function App() {
         shop={shopRef.current}
         onEquip={(idx) => equipBikeIndex(idx, true)}
         onBuy={handleBuyBike}
+        onOpenCodes={() => {
+          setShopOpen(false);
+          setPwOpen(true);
+        }}
         onClose={() => setShopOpen(false)}
       />
 

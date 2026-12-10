@@ -18,6 +18,8 @@ const CRF_REF = { rearX: 310, rearY: 640, frontX: 1045, tireR: 174 };
 const VARG_REF = { rearX: 497, rearY: 590, frontX: 1040, tireR: 131 };
 const SURRON_REF = { rearX: 255, rearY: 445, frontX: 835, tireR: 128 };
 const EBOX_REF = { rearX: 224, rearY: 448, frontX: 696, tireR: 108 };
+const KAWI_REF = { rearX: 280, rearY: 540, frontX: 960, tireR: 138 };
+const GOLF_REF = { rearX: 250, rearY: 560, frontX: 720, tireR: 92 };
 const MTB_REF = { rearX: 217, rearY: 214, frontX: 473, tireR: 72 };
 const CORN_REF = { wb: 190, tireR: 42 };
 
@@ -248,6 +250,8 @@ function drawCleanMotoWheel(
     knobs?: number;
     hideRotor?: boolean;
     fatTire?: boolean;
+    sportStar?: boolean;
+    golfWheel?: boolean;
     tireHighlight?: boolean;
     caliper?: { angle: number; color: string };
   },
@@ -262,8 +266,8 @@ function drawCleanMotoWheel(
   ctx.save();
   ctx.rotate(rot);
 
-  // Smooth rounded tire lugs (skipped for supermoto slick or fat pit tires)
-  const knobCount = opts.fatTire ? 0 : (opts.knobs ?? 30);
+  // Smooth rounded tire lugs (skipped for supermoto/sport slick, fat pit, or golf cart tires)
+  const knobCount = opts.fatTire || opts.sportStar || opts.golfWheel ? 0 : (opts.knobs ?? 30);
   for (let i = 0; i < knobCount; i++) {
     ctx.save();
     ctx.rotate((i / knobCount) * Math.PI * 2);
@@ -278,7 +282,67 @@ function drawCleanMotoWheel(
     ctx.restore();
   }
 
-  if (opts.fatTire) {
+  if (opts.golfWheel) {
+    // Wide smooth club-car rubber turf tire
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 38;
+    ctx.beginPath();
+    ctx.arc(0, 0, 81, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#1d1e24';
+    ctx.lineWidth = 27;
+    ctx.beginPath();
+    ctx.arc(0, 0, 81, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle molded sidewall bead ring
+    ctx.strokeStyle = '#2d2e36';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 68, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Machined silver/chrome golf-cart alloy rim lip & dark recessed dish
+    ctx.fillStyle = '#18181b';
+    ctx.beginPath();
+    ctx.arc(0, 0, 58, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = opts.rimColor;
+    ctx.lineWidth = 7.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 57, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 6 sculpted alloy wheel spokes
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillStyle = opts.spokeColor;
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-4.5, 14);
+      ctx.lineTo(-7.2, 54);
+      ctx.lineTo(7.2, 54);
+      ctx.lineTo(4.5, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Center hub lug bolts
+    ctx.fillStyle = '#71717a';
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 12, Math.sin(a) * 12, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (opts.fatTire) {
     // Chunky smooth street pit-bike tire
     ctx.strokeStyle = '#09090b';
     ctx.lineWidth = 40;
@@ -356,18 +420,60 @@ function drawCleanMotoWheel(
       ctx.stroke();
     }
 
-    // Clean laced spokes
-    const spokes = 18;
-    for (let i = 0; i < spokes; i++) {
-      const a = (i / spokes) * Math.PI * 2;
-      for (const dir of [-1, 1]) {
-        const a2 = a + dir * 0.52;
-        ctx.strokeStyle = dir > 0 ? opts.spokeColor : 'rgba(63,63,70,0.65)';
-        ctx.lineWidth = 1.8;
+    // Clean laced spokes or 5-spoke machined Kawasaki star spokes
+    if (opts.sportStar) {
+      ctx.fillStyle = '#0c0c0f';
+      ctx.beginPath();
+      ctx.arc(0, 0, 66, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+        ctx.save();
+        ctx.rotate(a);
+        // Sculpted split-V machined silver star arm
+        ctx.fillStyle = '#e4e4e7';
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 19, Math.sin(a) * 19);
-        ctx.lineTo(Math.cos(a2) * 66, Math.sin(a2) * 66);
+        ctx.moveTo(-6.5, 16);
+        ctx.lineTo(-14, 42);
+        ctx.lineTo(-8, 65);
+        ctx.lineTo(-2.2, 65);
+        ctx.lineTo(-4.5, 42);
+        ctx.lineTo(0, 22);
+        ctx.lineTo(4.5, 42);
+        ctx.lineTo(2.2, 65);
+        ctx.lineTo(8, 65);
+        ctx.lineTo(14, 42);
+        ctx.lineTo(6.5, 16);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
+
+        // Central star web recess
+        ctx.fillStyle = '#27272a';
+        ctx.beginPath();
+        ctx.moveTo(-3.2, 34);
+        ctx.lineTo(0, 56);
+        ctx.lineTo(3.2, 34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      const spokes = 18;
+      for (let i = 0; i < spokes; i++) {
+        const a = (i / spokes) * Math.PI * 2;
+        for (const dir of [-1, 1]) {
+          const a2 = a + dir * 0.52;
+          ctx.strokeStyle = dir > 0 ? opts.spokeColor : 'rgba(63,63,70,0.65)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 19, Math.sin(a) * 19);
+          ctx.lineTo(Math.cos(a2) * 66, Math.sin(a2) * 66);
+          ctx.stroke();
+        }
       }
     }
   }
@@ -2040,6 +2146,597 @@ function drawCornBikeAndRider(
   }
 }
 
+function drawKawiBikeAndRider(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  frontRot: number,
+  pose: RiderPose,
+  helmetIndex: number,
+  wheelAngle: number,
+  frontComp: number,
+): void {
+  const k = r / KAWI_REF.tireR;
+  const OUT = '#0b0c10';
+  const fDrop = frontComp * 1.1;
+  const kawiGreen = ['#4ade80', '#22c55e', '#15803d'];
+  const chromeSilver = ['#ffffff', '#e2e8f0', '#94a3b8', '#475569', '#1e293b'];
+  const darkMetal = ['#4a4b53', '#2d2e34', '#18181c'];
+
+  ctx.save();
+  ctx.scale(k, k);
+  ctx.translate(-KAWI_REF.rearX, -KAWI_REF.rearY);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Front slick racing tire + 5-spoke star alloy wheel + oversized drilled rotor & silver Brembo caliper
+  drawCleanMotoWheel(ctx, KAWI_REF.frontX, KAWI_REF.rearY - fDrop, KAWI_REF.tireR, frontRot, {
+    rimColor: '#141418',
+    rimPinColor: '#e4e4e7',
+    hubColor: '#3f3f46',
+    spokeColor: '#f4f4f5',
+    rotorRadius: 68,
+    sportStar: true,
+    caliper: { angle: 2.58, color: '#e4e4e7' },
+  });
+
+  // Carbon-black rear tire hugger fender hugging upper front edge of rear slick
+  smoothPoly(
+    ctx,
+    [[254, 408], [362, 410], [430, 466], [428, 524], [386, 488], [332, 444], [250, 428]],
+    makeGrad(ctx, 250, 408, 430, 524, ['#27272a', '#141418', '#09090b']),
+    OUT,
+    3.5,
+    0.22,
+  );
+
+  // Dark inner radiator & bellypan cowling behind header pipes
+  smoothPoly(
+    ctx,
+    [[694, 358], [766, 360], [750, 502], [680, 520]],
+    makeGrad(ctx, 694, 358, 766, 520, ['#27272a', '#18181b', '#09090b']),
+    OUT,
+    3.2,
+    0.16,
+  );
+
+  // Sweeping titanium exhaust headers wrapping cleanly under belly into stainless megaphone
+  ctx.strokeStyle = OUT;
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.moveTo(732, 424);
+  ctx.bezierCurveTo(750, 540, 718, 586, 634, 586);
+  ctx.lineTo(548, 580);
+  ctx.stroke();
+  ctx.strokeStyle = makeGrad(ctx, 548, 580, 750, 424, ['#e4e4e7', '#a1a1aa', '#78716c', '#f4f4f5']);
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(732, 424);
+  ctx.bezierCurveTo(750, 540, 718, 586, 634, 586);
+  ctx.lineTo(548, 580);
+  ctx.stroke();
+
+  // Supercharged inline-4 DOHC engine crankcase, machined ribs & oil sump
+  smoothPoly(
+    ctx,
+    [[492, 412], [678, 396], [724, 474], [696, 556], [622, 572], [522, 562], [490, 496]],
+    makeGrad(ctx, 488, 396, 724, 574, darkMetal),
+    OUT,
+    3.8,
+    0.18,
+  );
+  // Subtle lower crankcase casing highlight & sump fins
+  smoothPoly(
+    ctx,
+    [[594, 520], [678, 508], [672, 558], [590, 556]],
+    makeGrad(ctx, 590, 508, 678, 558, ['#52525b', '#27272a']),
+    OUT,
+    2.4,
+    0.16,
+  );
+  // Satin clutch cover housing + bolted perimeter ring
+  const clutchG = ctx.createRadialGradient(576, 484, 6, 582, 492, 50);
+  clutchG.addColorStop(0, '#5a5b65');
+  clutchG.addColorStop(0.55, '#35363d');
+  clutchG.addColorStop(1, '#1b1b20');
+  ctx.fillStyle = clutchG;
+  ctx.strokeStyle = OUT;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(582, 492, 50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#a1a1aa';
+  for (let bi = 0; bi < 6; bi++) {
+    const ba = (bi / 6) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(582 + Math.cos(ba) * 40, 492 + Math.sin(ba) * 40, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#71717a';
+  ctx.beginPath();
+  ctx.arc(582, 492, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Signature Supercharged red & silver impeller emblem framed openly beneath green trellis
+  ctx.fillStyle = '#e4e4e7';
+  ctx.strokeStyle = OUT;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(556, 424, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.arc(556, 424, 12, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#18181b';
+  ctx.beginPath();
+  ctx.arc(556, 424, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rear shock Ohlins yellow coil + reservoir peeking above swingarm
+  smoothLimb(ctx, [[432, 376], [472, 468]], '#eab308', OUT, 16, 4);
+  cylinderTube(ctx, [366, 394], [404, 394], 16, ['#fde047', '#ca8a04'], OUT, 3);
+
+  // Single-sided gunmetal swingarm & chain run
+  drawChainAndSprocket(ctx, KAWI_REF.rearX, KAWI_REF.rearY, 486, 514, 32, 15, '#a1a1aa');
+  smoothPoly(
+    ctx,
+    [[272, 536], [462, 504], [486, 532], [290, 558]],
+    makeGrad(ctx, 272, 504, 486, 558, ['#52525b', '#27272a', '#18181b']),
+    OUT,
+    3.6,
+    0.22,
+  );
+
+  // Iconic Kawasaki Candy Lime Green tubular steel trellis frame
+  cylinderTube(ctx, [486, 524], [456, 376], 13, kawiGreen, OUT, 3.2);
+  cylinderTube(ctx, [456, 376], [584, 364], 13, kawiGreen, OUT, 3.2);
+  cylinderTube(ctx, [584, 364], [734, 326], 14, kawiGreen, OUT, 3.2);
+  cylinderTube(ctx, [486, 524], [584, 364], 11, kawiGreen, OUT, 3);
+  cylinderTube(ctx, [456, 376], [534, 424], 11, kawiGreen, OUT, 3);
+  cylinderTube(ctx, [534, 424], [584, 364], 11, kawiGreen, OUT, 3);
+  cylinderTube(ctx, [534, 424], [664, 356], 11, kawiGreen, OUT, 3);
+  cylinderTube(ctx, [584, 364], [664, 356], 11, kawiGreen, OUT, 3);
+  cylinderTube(ctx, [664, 356], [734, 326], 11, kawiGreen, OUT, 3);
+  cylinderTube(ctx, [404, 352], [456, 376], 12, kawiGreen, OUT, 3);
+
+  // Smooth titanium mid-pipe sleeve transitioning seamlessly into brushed stainless megaphone canister
+  smoothLimb(ctx, [[562, 582], [520, 556]], '#cbd5e1', OUT, 16, 4);
+  smoothPoly(
+    ctx,
+    [[334, 434], [356, 412], [546, 554], [524, 584]],
+    makeGrad(ctx, 334, 412, 546, 584, ['#ffffff', '#cbd5e1', '#71717a', '#3f3f46']),
+    OUT,
+    3.6,
+    0.12,
+  );
+  drawSpecularHighlight(ctx, [[360, 428], [450, 494], [532, 556]], 0.5, 3.5);
+  ctx.fillStyle = '#09090b';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(344, 423, 11, 20, 0.72, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Machined aluminum rearset footpeg bracket & heel guard
+  smoothPoly(
+    ctx,
+    [[412, 404], [478, 424], [496, 508], [468, 514], [442, 456]],
+    makeGrad(ctx, 412, 404, 496, 514, ['#f4f4f5', '#a1a1aa', '#71717a']),
+    OUT,
+    3.2,
+    0.18,
+  );
+  smoothLimb(ctx, [[474, 502], [498, 502]], '#e4e4e7', OUT, 10, 3);
+
+  // Sculpted matte-black / dark-chrome under-seat subframe & tail lower wing
+  smoothPoly(
+    ctx,
+    [[296, 336], [462, 344], [446, 398], [326, 388]],
+    makeGrad(ctx, 296, 336, 462, 398, ['#27272a', '#141418']),
+    OUT,
+    3.4,
+    0.18,
+  );
+
+  // Razor-sharp H2R mirror-chrome tail cowling + raised solo cowl + red LED tail blade
+  smoothPoly(
+    ctx,
+    [[188, 246], [264, 244], [340, 286], [406, 326], [344, 376], [244, 304]],
+    makeGrad(ctx, 188, 244, 380, 376, chromeSilver),
+    OUT,
+    3.8,
+    0.12,
+  );
+  smoothPoly(ctx, [[192, 250], [234, 284], [224, 294], [188, 258]], '#ef4444', OUT, 2.4, 0.12);
+  drawSpecularHighlight(ctx, [[208, 252], [286, 282], [358, 322]], 0.5, 3.2);
+
+  // Deeply scooped sportbike black leather rider saddle
+  smoothPoly(
+    ctx,
+    [[334, 308], [412, 324], [486, 324], [496, 348], [406, 354], [336, 336]],
+    makeGrad(ctx, 334, 308, 496, 354, ['#27272a', '#111114']),
+    OUT,
+    3.4,
+    0.22,
+  );
+
+  // Muscular Ninja H2R mirror-chrome & obsidian sculpted fuel tank
+  smoothPoly(
+    ctx,
+    [[476, 326], [514, 258], [596, 240], [684, 262], [744, 306], [682, 348], [564, 362], [484, 350]],
+    makeGrad(ctx, 510, 240, 686, 362, ['#18181b', '#64748b', '#f8fafc', '#334155', '#0f172a']),
+    OUT,
+    4,
+    0.18,
+  );
+  smoothPoly(
+    ctx,
+    [[522, 266], [596, 248], [678, 268], [714, 296], [648, 306], [552, 290]],
+    makeGrad(ctx, 522, 248, 714, 306, ['#ffffff', '#cbd5e1', '#64748b']),
+    null,
+    0,
+    0.16,
+  );
+  ctx.save();
+  ctx.translate(618, 284);
+  ctx.rotate(0.18);
+  ctx.font = '800 15px Outfit, sans-serif';
+  ctx.fillStyle = '#0f172a';
+  ctx.fillText('Kawasaki', 0, 0);
+  ctx.restore();
+
+  // Tall aggressively raked tinted racing windscreen
+  smoothPoly(
+    ctx,
+    [[772, 246], [820, 172], [900, 238], [848, 268]],
+    makeGrad(ctx, 772, 172, 900, 268, ['rgba(248,250,252,0.88)', 'rgba(148,163,184,0.62)', 'rgba(15,23,42,0.85)']),
+    OUT,
+    3.2,
+    0.14,
+  );
+  drawSpecularHighlight(ctx, [[818, 184], [852, 210], [882, 236]], 0.55, 3);
+
+  // Inverted black/silver USD front fork tubes + silver fork-leg shroud
+  cylinderTube(ctx, [786, 266], [876, 408 - fDrop * 0.5], 24, ['#3f3f46', '#18181b', '#09090b'], OUT, 4);
+  cylinderTube(ctx, [876, 408 - fDrop * 0.5], [960, KAWI_REF.rearY - fDrop], 17, ['#f4f4f5', '#cbd5e1', '#64748b'], OUT, 3.2);
+  smoothPoly(
+    ctx,
+    [[856, 404 - fDrop * 0.4], [890, 400 - fDrop * 0.4], [916, 466 - fDrop * 0.7], [886, 468 - fDrop * 0.7]],
+    makeGrad(ctx, 856, 400, 916, 468, ['#e2e8f0', '#94a3b8']),
+    OUT,
+    2.6,
+    0.14,
+  );
+
+  // Short carbon front fender hugging top of slick front tire
+  smoothPoly(
+    ctx,
+    [[862, 412], [938, 394], [1024, 418], [948, 428], [878, 438]],
+    makeGrad(ctx, 862, 394, 1024, 438, ['#64748b', '#27272a', '#0f172a']),
+    OUT,
+    3.4,
+    0.18,
+  );
+
+  // Sharp faceted Ninja H2R nose cowling + carbon ram-air brow
+  smoothPoly(
+    ctx,
+    [[744, 272], [848, 248], [954, 294], [1018, 344], [964, 376], [860, 368], [750, 330]],
+    makeGrad(ctx, 744, 248, 1018, 376, ['#1e293b', '#94a3b8', '#e2e8f0', '#334155']),
+    OUT,
+    3.8,
+    0.12,
+  );
+  smoothPoly(
+    ctx,
+    [[828, 234], [912, 262], [1002, 328], [964, 338], [866, 274]],
+    makeGrad(ctx, 828, 234, 1002, 338, ['#3f3f46', '#18181b']),
+    OUT,
+    3,
+    0.12,
+  );
+
+  // Razor-faceted mirror-chrome side fairing sweeping backward to green trellis frame
+  smoothPoly(
+    ctx,
+    [[704, 344], [834, 316], [936, 358], [886, 444], [794, 496], [734, 466], [728, 386]],
+    makeGrad(ctx, 704, 316, 936, 496, chromeSilver),
+    OUT,
+    3.8,
+    0.1,
+  );
+  // Lower carbon-fiber aero winglet blade jutting sharply out of fairing flank
+  smoothPoly(
+    ctx,
+    [[780, 396], [898, 388], [908, 408], [790, 418]],
+    makeGrad(ctx, 780, 388, 908, 418, ['#52525b', '#18181b']),
+    OUT,
+    2.8,
+    0.12,
+  );
+  drawSpecularHighlight(ctx, [[752, 346], [836, 334], [916, 362]], 0.55, 3.2);
+  ctx.save();
+  ctx.translate(874, 304);
+  ctx.rotate(0.24);
+  ctx.font = 'italic 800 18px Outfit, sans-serif';
+  ctx.fillStyle = '#0f172a';
+  ctx.fillText('Ninja', 0, 0);
+  ctx.font = '900 11px Outfit, sans-serif';
+  ctx.fillStyle = '#dc2626';
+  ctx.fillText('H2R', 4, 12);
+  ctx.restore();
+
+  // Clip-on racing handlebars + lever + black grip
+  smoothLimb(ctx, [[776, 264], [750, 282]], '#3f3f46', OUT, 11, 3);
+  ctx.fillStyle = '#0c0c0e';
+  ctx.strokeStyle = OUT;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(746, 284, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+
+  const p = (x: number, y: number): [number, number] => [(x - KAWI_REF.rearX) * k, (y - KAWI_REF.rearY) * k];
+  drawBlackRider(ctx, p(414, 326), p(490, 500), p(746, 284), 0.44, pose, helmetIndex, wheelAngle, r);
+}
+
+// Detailed smooth two-tone cream & matte-charcoal club Golf Cart with canopy cabin, curved armrest, steering wheel & alloy wheels
+function drawGolfCartAndRider(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  frontWheelRot: number,
+  pose: RiderPose,
+  helmetIndex: number,
+  wheelAngle: number,
+  frontComp = 0,
+): void {
+  const k = r / GOLF_REF.tireR;
+  const fDrop = frontComp / k;
+  const OUT = '#111114';
+  const creamBody = ['#f2f0ec', '#e4e1d9', '#cbc6bc'];
+  const creamShade = ['#dad7cf', '#c4bfb4', '#a8a296'];
+  const charcoalTrim = ['#3f4047', '#27272d', '#16161a'];
+  const darkSteel = ['#52525b', '#2e2f36', '#18181b'];
+
+  const drawRoofAndInterior = () => {
+    ctx.save();
+    ctx.scale(k, k);
+    ctx.translate(-GOLF_REF.rearX, -GOLF_REF.rearY);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Far-side dark inner rear canopy strut & far windshield pillar (adds genuine 3D cabin depth)
+    smoothPoly(ctx, [[320, 144], [336, 144], [344, 314], [326, 314]], '#1b1b20', OUT, 2.4, 0.14);
+    smoothLimb(ctx, [[654, 422], [608, 144]], '#27272d', OUT, 9, 3);
+
+    // Rear lower cream body panel shaped above rear wheel arch (leaves rear tire 100% unobstructed)
+    ctx.beginPath();
+    ctx.moveTo(156, 514);
+    ctx.lineTo(164, 418);
+    ctx.quadraticCurveTo(170, 402, 200, 402);
+    ctx.lineTo(436, 402);
+    ctx.quadraticCurveTo(466, 402, 472, 426);
+    ctx.lineTo(474, 520);
+    ctx.lineTo(356, 520);
+    ctx.arc(GOLF_REF.rearX, GOLF_REF.rearY, 108, -0.38, Math.PI + 0.42, true);
+    ctx.closePath();
+    ctx.fillStyle = makeGrad(ctx, 160, 402, 474, 520, creamBody);
+    ctx.fill();
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+    drawSpecularHighlight(ctx, [[204, 412], [318, 410], [434, 412]], 0.55, 3.2);
+
+    // Tail lamp recess on rear corner
+    smoothPoly(ctx, [[162, 434], [180, 434], [180, 458], [162, 458]], '#b91c1c', OUT, 2.2, 0.18);
+
+    // Sloped front cream hood cowl shaped above front wheel arch
+    ctx.beginPath();
+    ctx.moveTo(614, 480);
+    ctx.lineTo(632, 424);
+    ctx.quadraticCurveTo(656, 386, 684, 396);
+    ctx.quadraticCurveTo(744, 420, 780, 464);
+    ctx.lineTo(744, 472);
+    ctx.arc(GOLF_REF.frontX, GOLF_REF.rearY, 108, -0.82, Math.PI + 0.62, true);
+    ctx.closePath();
+    ctx.fillStyle = makeGrad(ctx, 614, 390, 780, 480, creamBody);
+    ctx.fill();
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+    drawSpecularHighlight(ctx, [[664, 402], [716, 424], [754, 452]], 0.5, 2.8);
+    // Subtle flush front LED headlight bezel on cowl nose
+    smoothPoly(ctx, [[742, 438], [774, 454], [768, 466], [734, 452]], '#e2e8f0', OUT, 2, 0.2);
+
+    // Front wheel clean draw (unobstructed full tire & machined 6-spoke alloy dish)
+    drawCleanMotoWheel(ctx, GOLF_REF.frontX, GOLF_REF.rearY - fDrop, GOLF_REF.tireR, frontWheelRot, {
+      rimColor: '#e4e4e7',
+      hubColor: '#52525b',
+      spokeColor: '#d4d4d8',
+      hideRotor: true,
+      golfWheel: true,
+    });
+
+    // Continuous matte-charcoal bumper skirt, concentric wheel-arch flares, and flat floorboard sill
+    ctx.beginPath();
+    ctx.moveTo(142, 546);
+    ctx.lineTo(146, 484);
+    ctx.arc(GOLF_REF.rearX, GOLF_REF.rearY, 118, Math.PI + 0.55, -0.44, false);
+    ctx.lineTo(612, 512);
+    ctx.arc(GOLF_REF.frontX, GOLF_REF.rearY, 118, Math.PI + 0.44, -0.34, false);
+    ctx.lineTo(830, 526);
+    ctx.lineTo(824, 548);
+    ctx.arc(GOLF_REF.frontX, GOLF_REF.rearY, 102, -0.14, Math.PI + 0.14, true);
+    ctx.lineTo(616, 548);
+    ctx.lineTo(354, 548);
+    ctx.arc(GOLF_REF.rearX, GOLF_REF.rearY, 102, -0.14, Math.PI + 0.14, true);
+    ctx.closePath();
+    ctx.fillStyle = makeGrad(ctx, 142, 442, 830, 550, charcoalTrim);
+    ctx.fill();
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+
+    // Dark recessed cabin floorboard deck & angled toeboard firewall
+    smoothPoly(
+      ctx,
+      [[468, 496], [596, 496], [640, 434], [622, 424], [584, 482], [468, 482]],
+      makeGrad(ctx, 468, 424, 640, 496, ['#27272a', '#141418']),
+      OUT,
+      3,
+      0.16,
+    );
+
+    // Brake & accelerator floor pedals at front firewall
+    smoothLimb(ctx, [[576, 500], [588, 470]], '#27272a', OUT, 7, 2.4);
+    smoothPoly(ctx, [[576, 466], [598, 476], [594, 484], [572, 474]], '#52525b', OUT, 2, 0.2);
+
+    // Rear bench seat charcoal side bolster shell & plush cream seat bottom
+    smoothPoly(
+      ctx,
+      [[294, 304], [326, 304], [374, 396], [420, 432], [358, 438], [294, 408]],
+      makeGrad(ctx, 294, 304, 420, 438, charcoalTrim),
+      OUT,
+      3.2,
+      0.18,
+    );
+    // Plush cream seat cushion
+    smoothPoly(
+      ctx,
+      [[342, 420], [452, 424], [472, 444], [456, 458], [344, 446]],
+      makeGrad(ctx, 342, 420, 472, 458, creamBody),
+      OUT,
+      3.2,
+      0.26,
+    );
+    // Plush cream contoured backrest cushion
+    smoothPoly(
+      ctx,
+      [[312, 292], [348, 286], [388, 376], [398, 424], [354, 428], [324, 356]],
+      makeGrad(ctx, 312, 286, 398, 428, creamBody),
+      OUT,
+      3.2,
+      0.24,
+    );
+    // Subtle cushion bolster stitching line
+    drawSpecularHighlight(ctx, [[334, 306], [362, 366], [376, 412]], 0.35, 2.2);
+
+    // Near rear structural roof support pillar (canted neatly behind seat shell)
+    smoothPoly(
+      ctx,
+      [[276, 138], [302, 138], [312, 408], [286, 408]],
+      makeGrad(ctx, 276, 138, 312, 408, darkSteel),
+      OUT,
+      3.2,
+      0.12,
+    );
+
+    // Front steering column & sculpted matte-black steering wheel
+    smoothPoly(
+      ctx,
+      [[610, 386], [646, 390], [648, 432], [612, 432]],
+      makeGrad(ctx, 610, 386, 648, 432, charcoalTrim),
+      OUT,
+      3,
+      0.14,
+    );
+    smoothLimb(ctx, [[620, 404], [520, 336]], '#27272d', OUT, 11, 3.2);
+    // Angled oval steering wheel rim & center horn hub
+    ctx.save();
+    ctx.translate(518, 334);
+    ctx.rotate(-0.62);
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 34, 11, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#3f4047';
+    ctx.lineWidth = 9.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 34, 11, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#27272d';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 12, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Tinted translucent front windshield pane & near-side angled front roof strut
+    smoothPoly(
+      ctx,
+      [[592, 146], [616, 146], [662, 396], [636, 396]],
+      'rgba(226, 232, 240, 0.20)',
+      'rgba(148, 163, 184, 0.45)',
+      2,
+      0.08,
+    );
+    smoothLimb(ctx, [[654, 422], [646, 382], [600, 140]], '#3f4047', OUT, 10, 3.2);
+
+    // Extended smooth cream canopy roof with clean underside dark valance trim (ample headroom above rider!)
+    smoothPoly(
+      ctx,
+      [[242, 132], [626, 132], [616, 148], [250, 148]],
+      makeGrad(ctx, 242, 132, 626, 148, charcoalTrim),
+      OUT,
+      2.8,
+      0.16,
+    );
+    smoothPoly(
+      ctx,
+      [[224, 124], [254, 98], [596, 98], [634, 122], [618, 138], [238, 138]],
+      makeGrad(ctx, 224, 98, 634, 138, creamBody),
+      OUT,
+      3.4,
+      0.24,
+    );
+    smoothPoly(
+      ctx,
+      [[264, 106], [588, 106], [604, 118], [248, 118]],
+      makeGrad(ctx, 264, 106, 604, 118, ['#ffffff', '#eceae4', creamShade[0]]),
+      null,
+      0,
+      0.2,
+    );
+    drawSpecularHighlight(ctx, [[274, 106], [430, 104], [580, 106]], 0.65, 3);
+
+    ctx.restore();
+  };
+
+  drawRoofAndInterior();
+
+  // Seated upright inside open golf-cart cabin with plenty of roof headroom, hands on wheel rim & foot on pedal
+  const p = (x: number, y: number): [number, number] => [(x - GOLF_REF.rearX) * k, (y - GOLF_REF.rearY) * k];
+  drawBlackRider(ctx, p(382, 422), p(562, 488), p(518, 334), 0.14, pose, helmetIndex, wheelAngle, r);
+
+  // Foreground wrap-around matte-charcoal armrest layered cleanly in front of rider's hip
+  ctx.save();
+  ctx.scale(k, k);
+  ctx.translate(-GOLF_REF.rearX, -GOLF_REF.rearY);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  smoothPoly(
+    ctx,
+    [[352, 396], [418, 404], [462, 438], [446, 448], [406, 420], [346, 414]],
+    makeGrad(ctx, 346, 396, 462, 448, ['#3f4047', '#27272d', '#18181b']),
+    OUT,
+    3,
+    0.26,
+  );
+  drawSpecularHighlight(ctx, [[362, 402], [410, 410], [446, 434]], 0.25, 2.2);
+
+  ctx.restore();
+}
+
 export function drawRearWheelForBike(
   ctx: CanvasRenderingContext2D,
   bike: BikeSpec,
@@ -2079,6 +2776,24 @@ export function drawRearWheelForBike(
       rotorRadius: 36,
       fatTire: true,
       caliper: { angle: -2.5, color: '#9ca3af' },
+    });
+  } else if (bike.styleType === 'kawasaki') {
+    drawCleanMotoWheel(ctx, 0, 0, r, rot, {
+      rimColor: '#18181b',
+      rimPinColor: '#d4d4d8',
+      hubColor: '#3f3f46',
+      spokeColor: '#e4e4e7',
+      rotorRadius: 48,
+      sportStar: true,
+      caliper: { angle: 1.55, color: '#d4d4d8' },
+    });
+  } else if (bike.styleType === 'golf_cart') {
+    drawCleanMotoWheel(ctx, 0, 0, r, rot, {
+      rimColor: '#e4e4e7',
+      hubColor: '#52525b',
+      spokeColor: '#d4d4d8',
+      hideRotor: true,
+      golfWheel: true,
     });
   } else if (bike.styleType === 'dirtbike') {
     drawCleanMotoWheel(ctx, 0, 0, r, rot, {
@@ -2134,6 +2849,10 @@ export function renderBikeAndRider(params: RenderBikeParams): void {
     drawSurronBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
   } else if (bike.styleType === 'ebox_pit') {
     drawEboxPitBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+  } else if (bike.styleType === 'kawasaki') {
+    drawKawiBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+  } else if (bike.styleType === 'golf_cart') {
+    drawGolfCartAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
   } else {
     drawCrfBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
   }
@@ -2155,7 +2874,11 @@ export function getBikeTailTip(bike: BikeSpec, angle: number): { x: number; y: n
               ? { px: 192 - SURRON_REF.rearX, py: 212 - SURRON_REF.rearY, k: bike.wheelRadius / SURRON_REF.tireR }
               : bike.styleType === 'ebox_pit'
                 ? { px: 136 - EBOX_REF.rearX, py: 250 - EBOX_REF.rearY, k: bike.wheelRadius / EBOX_REF.tireR }
-                : { px: 342 - SLATE_REF.rearX, py: 340 - SLATE_REF.rearY, k: bike.wheelRadius / SLATE_REF.tireR };
+                : bike.styleType === 'kawasaki'
+                  ? { px: 190 - KAWI_REF.rearX, py: 248 - KAWI_REF.rearY, k: bike.wheelRadius / KAWI_REF.tireR }
+                  : bike.styleType === 'golf_cart'
+                    ? { px: 158 - GOLF_REF.rearX, py: 540 - GOLF_REF.rearY, k: bike.wheelRadius / GOLF_REF.tireR }
+                    : { px: 342 - SLATE_REF.rearX, py: 340 - SLATE_REF.rearY, k: bike.wheelRadius / SLATE_REF.tireR };
   const px = ref.px * ref.k;
   const py = ref.py * ref.k;
   return {

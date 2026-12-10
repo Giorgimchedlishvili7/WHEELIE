@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BIKES, SECRET_MTB_BIKE } from './config';
+import { BIKES, SECRET_GOLF_CART, SECRET_MTB_BIKE } from './config';
 import {
   computeDisplayMph,
   courseHeightAt,
@@ -66,7 +66,8 @@ test('courseHeightAt linearly interpolates ramp slopes accurately', () => {
 });
 
 test('getEffectiveSpeedLimits enforces 50 MPH on Stunt Park for all bikes and preserves bike speeds elsewhere', () => {
-  const allBikes = [...BIKES, SECRET_MTB_BIKE];
+  const allBikes = [...BIKES, SECRET_MTB_BIKE, SECRET_GOLF_CART];
+  assert.equal(SECRET_GOLF_CART.maxMph, 600);
   for (const bike of allBikes) {
     const stuntLimits = getEffectiveSpeedLimits(bike, true);
     assert.equal(stuntLimits.maxMph, STUNT_PARK_MAX_MPH);
