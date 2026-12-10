@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
-import { Globe, LogIn, MapPin, Pause, ShoppingBag, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { Globe, LogIn, MapPin, Palette, Pause, ShoppingBag, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CustomizeModal } from './components/CustomizeModal';
 import { LeaderboardModal, type LeaderboardFilter } from './components/LeaderboardModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { PasswordModal } from './components/PasswordModal';
@@ -12,6 +13,8 @@ import {
 } from './game/bikeRenderer';
 import {
   BIKES,
+  CHIBATTERY_PRICE,
+  CUSTOM_COLORS,
   HELMETS,
   MAPS,
   PHYSICS,
@@ -48,6 +51,7 @@ import {
   getEffectiveSpeedLimits,
   stepSuspensionSpring,
   stepWheelieKinematics,
+  supportsChiBattery,
   TAU,
   wrapAngle,
 } from './game/physics';
@@ -106,6 +110,18 @@ function createInitialStunt(origin: number): StuntState {
 function loadShopState(): ShopState {
   try {
     const sv = JSON.parse(localStorage.getItem(STORAGE_SAVE_KEY) || '{}');
+    const colorsOwned: Record<string, string[]> = {};
+    if (sv.colorsOwned && typeof sv.colorsOwned === 'object') {
+      for (const [k, v] of Object.entries(sv.colorsOwned)) {
+        if (Array.isArray(v)) colorsOwned[k] = v.filter((x): x is string => typeof x === 'string');
+      }
+    }
+    const colorEquipped: Record<string, string> = {};
+    if (sv.colorEquipped && typeof sv.colorEquipped === 'object') {
+      for (const [k, v] of Object.entries(sv.colorEquipped)) {
+        if (typeof v === 'string') colorEquipped[k] = v;
+      }
+    }
     return {
       money: Number(sv.money) || 0,
       owned: Array.isArray(sv.owned) ? sv.owned : [],
@@ -113,9 +129,24 @@ function loadShopState(): ShopState {
       secret: !!sv.secret,
       golf: !!sv.golf,
       shown: Math.floor(Number(sv.money) || 0),
+      chiBatteryOwned: Array.isArray(sv.chiBatteryOwned) ? sv.chiBatteryOwned : [],
+      chiBatteryEquipped: Array.isArray(sv.chiBatteryEquipped) ? sv.chiBatteryEquipped : [],
+      colorsOwned,
+      colorEquipped,
     };
   } catch {
-    return { money: 0, owned: [], inf: false, secret: false, golf: false, shown: 0 };
+    return {
+      money: 0,
+      owned: [],
+      inf: false,
+      secret: false,
+      golf: false,
+      shown: 0,
+      chiBatteryOwned: [],
+      chiBatteryEquipped: [],
+      colorsOwned: {},
+      colorEquipped: {},
+    };
   }
 }
 
@@ -127,7 +158,7 @@ export default function App() {
   const hudCurrentScoreRef = useRef<HTMLDivElement>(null);
   const hudMphRef = useRef<HTMLSpanElement>(null);
   const statusToastRef = useRef<HTMLDivElement>(null);
-  const btnShopRef = useRef<HTMLButtonElement>(null);
+  const btnShopRef = useRef<HTMLSpanElement>(null);
 
   // Initial saved shop + secret bikes
   const initialShop = useMemo(() => loadShopState(), []);
@@ -156,11 +187,17 @@ export default function App() {
     mapName: MapName;
   } | null>(null);
 
-  // Modals
+  // Modals & customization refresh tick
   const [shopOpen, setShopOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customVersion, setCustomVersion] = useState(0);
   const [lbOpen, setLbOpen] = useState(false);
   const [mpOpen, setMpOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const modalOpenRef = useRef(false);
+  const dirtyRenderRef = useRef(true);
+  const ensureLoopRef = useRef<(() => void) | null>(null);
+  modalOpenRef.current = shopOpen || customOpen || lbOpen || mpOpen || pwOpen;
 
   // Leaderboard & Firebase state
   const [lbFilter, setLbFilter] = useState<LeaderboardFilter>('ALL');
@@ -238,6 +275,8 @@ export default function App() {
     heldTricks: [] as number[],
     trickId: 0,
     lastActiveTrick: 0,
+    trickChainCount: 0,
+    lastChainTrick: 0,
     suspension: { rearComp: 0, rearVel: 0, frontComp: 0, frontVel: 0 } as SuspensionState,
     stunt: createInitialStunt(0),
     particles: [] as Particle[],
@@ -284,13 +323,15 @@ export default function App() {
     }
   }, []);
 
-  // Sync body[data-state] for accessibility & testing
+  // Sync body[data-state] for accessibility & testing and trigger immediate canvas refresh on UI/custom changes
   useEffect(() => {
+    dirtyRenderRef.current = true;
+    ensureLoopRef.current?.();
     if (paused) document.body.dataset.state = 'paused';
     else if (mode === 'START') document.body.dataset.state = 'title';
     else if (mode === 'PLAYING') document.body.dataset.state = 'playing';
     else document.body.dataset.state = 'gameover';
-  }, [mode, paused]);
+  }, [mode, paused, customVersion, currentBikeIdx, mapIdx, shopOpen, customOpen, lbOpen, mpOpen, pwOpen]);
 
   // Multiplayer client instance
   const mpRef = useRef<MultiplayerClient | null>(null);
@@ -314,6 +355,9 @@ export default function App() {
           normalRider: s.normalRider,
           handDrag: s.pose.hand,
           seatStand: s.pose.fSeat,
+          footDrag: s.pose.foot,
+          noHand: s.pose.noHand,
+          superman: s.pose.superman,
           score: s.currentScore,
           mode: s.mode,
         };
@@ -485,6 +529,12 @@ export default function App() {
     s.wheelieTime = 0;
     s.sweetSpotTime = 0;
     s.lastMs = 0;
+    s.pose = { ...ZERO_POSE };
+    s.heldTricks = [];
+    s.trickId = 0;
+    s.lastActiveTrick = 0;
+    s.trickChainCount = 0;
+    s.lastChainTrick = 0;
     s.particles = [];
     s.floatingTexts = [];
     s.shakeTime = 0;
@@ -871,7 +921,8 @@ export default function App() {
           S.rot = sl;
           let sp = s.speed - 400 * Math.sin(sl) * sub;
           for (const p of S.pads) if (d >= p[0] && d <= p[1]) sp += 2000 * sub;
-          const { maxSpeed } = getEffectiveSpeedLimits(bike, true);
+          const hasChi = supportsChiBattery(bike) && shopRef.current.chiBatteryEquipped.includes(bike.id);
+          const { maxSpeed } = getEffectiveSpeedLimits(bike, true, hasChi);
           s.speed = clamp(sp, 120, maxSpeed);
         } else {
           const back = s.input.leanBack;
@@ -923,10 +974,29 @@ export default function App() {
       });
       const up = s.mode === 'PLAYING' && s.wheelAngle > 0.3;
       if (s.trickId && up && s.trickId !== s.lastActiveTrick) {
-        callbacksRef.current.showToast(
-          `${TRICKS[s.trickId].name}! ${TRICKS[s.trickId].mult}X`,
-          'text-pink-300',
-        );
+        const trick = TRICKS[s.trickId];
+        if (s.trickId !== s.lastChainTrick) {
+          s.trickChainCount += 1;
+          s.lastChainTrick = s.trickId;
+          if (s.trickChainCount >= 2) {
+            const chainBonus = 250 * s.trickChainCount * s.multiplier;
+            addScore(chainBonus);
+            addFloatingText(
+              `COMBO x${s.trickChainCount}! +${chainBonus}`,
+              getBikeAnchorX() + 40,
+              getBikeRoadY() - 230,
+              '#67e8f9',
+            );
+            callbacksRef.current.showToast(
+              `COMBO x${s.trickChainCount} · ${trick.name}! ${trick.mult}X`,
+              'text-cyan-300',
+            );
+          } else {
+            callbacksRef.current.showToast(`${trick.name}! ${trick.mult}X`, 'text-pink-300');
+          }
+        } else {
+          callbacksRef.current.showToast(`${trick.name}! ${trick.mult}X`, 'text-pink-300');
+        }
       }
       s.lastActiveTrick = s.trickId && up ? s.trickId : 0;
 
@@ -938,8 +1008,11 @@ export default function App() {
       const targetFront = s.mode === 'PLAYING' && s.input.brake ? 6.5 : s.wheelAngle > 0.2 ? -3.5 : 0;
       stepSuspensionSpring(s.suspension, targetRear, targetFront, dt);
 
-      if (s.trickId === 2 && s.pose.hand > 0.6 && s.mode === 'PLAYING' && s.speed > 300) {
+      if (s.pose.hand > 0.6 && s.mode === 'PLAYING' && s.speed > 300) {
         if (Math.random() < 0.7) spawnSmokeOrSpark(getBikeAnchorX() - 22 * bike.scale, getBikeRoadY() - 3, 'spark');
+      }
+      if (s.pose.foot > 0.6 && s.mode === 'PLAYING' && s.speed > 300) {
+        if (Math.random() < 0.75) spawnSmokeOrSpark(getBikeAnchorX() - 48 * bike.scale, getBikeRoadY() - 2, 'spark');
       }
 
       if (s.shakeTime > 0) s.shakeTime = Math.max(0, s.shakeTime - dt);
@@ -970,11 +1043,15 @@ export default function App() {
         return;
       }
 
+      const hasChiBattery = supportsChiBattery(bike) && shopRef.current.chiBatteryEquipped.includes(bike.id);
+      const isStuntMap = !!MAPS[s.mapIndex]?.stunt;
+      const { maxMph, maxSpeed, accel } = getEffectiveSpeedLimits(bike, isStuntMap, hasChiBattery);
+
       const stoppieActive = s.input.stoppie && s.wheelAngle < 0.05;
       if (stoppieActive) {
         s.speed -= PHYSICS.stoppieDecel * dt;
       } else if (s.input.gas) {
-        s.speed += bike.accel * dt;
+        s.speed += accel * dt;
         if (bike.hasExhaust && Math.random() < 0.35) {
           spawnSmokeOrSpark(getBikeAnchorX() - 55 * bike.scale, getBikeRoadY() - 22 * bike.scale, 'smoke');
         }
@@ -983,9 +1060,6 @@ export default function App() {
       } else {
         s.speed -= PHYSICS.dragDecel * dt;
       }
-
-      const isStuntMap = !!MAPS[s.mapIndex]?.stunt;
-      const { maxMph, maxSpeed } = getEffectiveSpeedLimits(bike, isStuntMap);
 
       s.speed = clamp(s.speed, 120, maxSpeed);
       s.mph = computeDisplayMph(s.speed, maxSpeed, maxMph);
@@ -1125,18 +1199,23 @@ export default function App() {
         const trickMult = s.trickId && s.wheelAngle > 0.3 ? TRICKS[s.trickId].mult : 1;
         addScore(rate * trickMult * s.multiplier * dt);
       } else if (s.wheelieTime > 0.45 && s.wheelAngle < 0.08) {
-        const bonus = Math.round(s.wheelieTime * 125 * s.multiplier);
+        const chainMultBonus = s.trickChainCount > 1 ? 1 + (s.trickChainCount - 1) * 0.2 : 1;
+        const bonus = Math.round(s.wheelieTime * 125 * s.multiplier * chainMultBonus);
         addScore(bonus);
         addFloatingText(`CLEAN LAND +${bonus}`, getBikeAnchorX(), getBikeRoadY() - 120, '#4ade80');
         callbacksRef.current.showToast(`CLEAN WHEELIE! +${bonus}`, 'text-green-300');
         soundRef.current?.playBankChime();
         s.wheelieTime = 0;
         s.sweetSpotTime = 0;
+        s.trickChainCount = 0;
+        s.lastChainTrick = 0;
         s.multiplier = bike.baseMultiplier;
         if (hudMultiplierRef.current) hudMultiplierRef.current.textContent = String(s.multiplier);
       } else if (s.wheelAngle < 0.08) {
         s.wheelieTime = 0;
         s.sweetSpotTime = 0;
+        s.trickChainCount = 0;
+        s.lastChainTrick = 0;
       }
 
       const rpmRatio = Math.min(
@@ -1200,7 +1279,9 @@ export default function App() {
         const rearWheelY = roadY - r;
 
         const remotePose: RiderPose = { ...ZERO_POSE };
-        if ((p.handDrag || 0) > 0.05) {
+        if (p.trickId && TRICKS[p.trickId]) {
+          Object.assign(remotePose, TRICKS[p.trickId].p);
+        } else if ((p.handDrag || 0) > 0.05) {
           remotePose.hx = -8 * p.handDrag;
           remotePose.hy = 6 * p.handDrag;
           remotePose.leanAbs = -0.35;
@@ -1213,6 +1294,9 @@ export default function App() {
           remotePose.leanW = p.renderSeatStand;
           remotePose.fSeat = p.renderSeatStand;
         }
+        if (typeof p.footDrag === 'number') remotePose.foot = p.footDrag;
+        if (typeof p.noHand === 'number') remotePose.noHand = p.noHand;
+        if (typeof p.superman === 'number') remotePose.superman = p.superman;
 
         drawContactShadow(ctx, screenX, roadY, remoteBike.wheelbase * remoteBike.scale, p.renderWheelAngle, 0);
 
@@ -1311,6 +1395,12 @@ export default function App() {
         ctx.translate(-wb, -r);
       }
 
+      const hasChiBattery = supportsChiBattery(bike) && shopRef.current.chiBatteryEquipped.includes(bike.id);
+      const customColorId = shopRef.current.colorEquipped[bike.id];
+      const customColorHex = customColorId
+        ? CUSTOM_COLORS.find((c) => c.id === customColorId)?.hex
+        : undefined;
+
       renderBikeAndRider({
         ctx,
         bike,
@@ -1321,6 +1411,8 @@ export default function App() {
         helmetIndex: s.helmet,
         normalRider: s.normalRider,
         suspension: s.suspension,
+        chiBattery: hasChiBattery,
+        customColorHex,
       });
       ctx.restore();
 
@@ -1357,8 +1449,15 @@ export default function App() {
     };
 
     // Keyboard Controls
-    const trickFromCode = (code: string) =>
-      code === 'Digit1' || code === 'Numpad1' ? 1 : code === 'Digit2' || code === 'Numpad2' ? 2 : 0;
+    const trickFromCode = (code: string) => {
+      if (code === 'Digit1' || code === 'Numpad1') return 1;
+      if (code === 'Digit2' || code === 'Numpad2') return 2;
+      if (code === 'Digit3' || code === 'Numpad3') return 3;
+      if (code === 'Digit4' || code === 'Numpad4') return 4;
+      if (code === 'Digit5' || code === 'Numpad5') return 5;
+      if (code === 'Digit6' || code === 'Numpad6') return 6;
+      return 0;
+    };
 
     const setControlState = (key: keyof Omit<InputState, 'stoppie'>, isPressed: boolean) => {
       simRef.current.input[key] = isPressed;
@@ -1390,6 +1489,7 @@ export default function App() {
       } else if (code === 'Escape') {
         setLbOpen(false);
         setShopOpen(false);
+        setCustomOpen(false);
         setMpOpen(false);
         setPwOpen(false);
         callbacksRef.current.togglePause();
@@ -1477,24 +1577,46 @@ export default function App() {
     window.addEventListener('blur', onBlur);
 
     let rafId = 0;
+    let rafActive = false;
     let lastTime = performance.now();
     const gameLoop = (now: number) => {
+      rafActive = false;
       const dt = (now - lastTime) / 1000;
       lastTime = now;
-      if (!simRef.current.paused) {
+      const resting = simRef.current.paused || modalOpenRef.current;
+      if (!resting) {
         update(Math.min(dt, 0.1));
+        if (mpRef.current?.roomCode) {
+          mpRef.current.pushState(false);
+        }
+        render();
+        dirtyRenderRef.current = false;
+        rafActive = true;
+        rafId = requestAnimationFrame(gameLoop);
+      } else {
+        if (mpRef.current?.roomCode) {
+          mpRef.current.pushState(false);
+        }
+        if (dirtyRenderRef.current) {
+          render();
+          dirtyRenderRef.current = false;
+        }
       }
-      if (mpRef.current?.roomCode) {
-        mpRef.current.pushState(false);
-      }
-      render();
-      rafId = requestAnimationFrame(gameLoop);
     };
-    rafId = requestAnimationFrame(gameLoop);
+    const startLoop = () => {
+      if (!rafActive) {
+        rafActive = true;
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(gameLoop);
+      }
+    };
+    ensureLoopRef.current = startLoop;
+    startLoop();
 
     const mpInstance = mpRef.current;
 
     return () => {
+      ensureLoopRef.current = null;
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resizeCanvas);
       window.removeEventListener('keydown', onKeyDown);
@@ -1595,7 +1717,7 @@ export default function App() {
       }));
   }, [authUser?.uid, bikes, currentBikeIdx, globalRecords, lbFilter, localRuns, mapSpecificRecords, mpTick]);
 
-  // Shop actions
+  // Shop & Customization actions
   const handleBuyBike = (idx: number) => {
     const b = bikes[idx];
     if (!b) return;
@@ -1605,10 +1727,133 @@ export default function App() {
       persistShop();
       updateShopButtonText();
       equipBikeIndex(idx, true);
+      setCustomVersion((v) => v + 1);
     } else {
       showToast('NOT ENOUGH MONEY!', 'text-red-300');
     }
   };
+
+  const handleBuyChiBattery = (bikeId: string) => {
+    const targetBike = bikes.find((b) => b.id === bikeId);
+    if (!targetBike || !supportsChiBattery(targetBike)) {
+      showToast('CHIBATTERY NOT FOR DIRT BIKES!', 'text-red-300');
+      return;
+    }
+    const sh = shopRef.current;
+    if (sh.chiBatteryOwned.includes(bikeId)) return;
+    if (!sh.inf && sh.money < CHIBATTERY_PRICE) {
+      showToast('NOT ENOUGH MONEY!', 'text-red-300');
+      return;
+    }
+    if (!sh.inf) sh.money -= CHIBATTERY_PRICE;
+    sh.chiBatteryOwned = [...sh.chiBatteryOwned, bikeId];
+    if (!sh.chiBatteryEquipped.includes(bikeId)) {
+      sh.chiBatteryEquipped = [...sh.chiBatteryEquipped, bikeId];
+    }
+    persistShop();
+    updateShopButtonText();
+    soundRef.current?.init();
+    soundRef.current?.playBankChime();
+    setCustomVersion((v) => v + 1);
+    showToast(`CHIBATTERY INSTALLED ON ${targetBike.name}! 400 MPH`, 'text-sky-300');
+  };
+
+  const handleToggleChiBattery = (bikeId: string) => {
+    const targetBike = bikes.find((b) => b.id === bikeId);
+    if (!targetBike || !supportsChiBattery(targetBike)) return;
+    const sh = shopRef.current;
+    if (!sh.chiBatteryOwned.includes(bikeId)) return;
+    const equipped = sh.chiBatteryEquipped.includes(bikeId);
+    sh.chiBatteryEquipped = equipped
+      ? sh.chiBatteryEquipped.filter((id) => id !== bikeId)
+      : [...sh.chiBatteryEquipped, bikeId];
+    persistShop();
+    soundRef.current?.init();
+    soundRef.current?.playSwitchBlip();
+    setCustomVersion((v) => v + 1);
+    showToast(equipped ? 'CHIBATTERY REMOVED' : 'CHIBATTERY EQUIPPED! 400 MPH', 'text-sky-300');
+  };
+
+  const handleBuyColor = (bikeId: string, colorId: string) => {
+    const color = CUSTOM_COLORS.find((c) => c.id === colorId);
+    if (!color) return;
+    const sh = shopRef.current;
+    const ownedList = sh.colorsOwned[bikeId] || [];
+    if (ownedList.includes(colorId)) return;
+    if (!sh.inf && sh.money < color.price) {
+      showToast('NOT ENOUGH MONEY!', 'text-red-300');
+      return;
+    }
+    if (!sh.inf) sh.money -= color.price;
+    sh.colorsOwned = { ...sh.colorsOwned, [bikeId]: [...ownedList, colorId] };
+    sh.colorEquipped = { ...sh.colorEquipped, [bikeId]: colorId };
+    persistShop();
+    updateShopButtonText();
+    soundRef.current?.init();
+    soundRef.current?.playBankChime();
+    setCustomVersion((v) => v + 1);
+    showToast(`${color.name.toUpperCase()} PAINT EQUIPPED!`, 'text-amber-300');
+  };
+
+  const handleEquipColor = (bikeId: string, colorId: string | null) => {
+    const sh = shopRef.current;
+    if (colorId === null) {
+      const nextEq = { ...sh.colorEquipped };
+      delete nextEq[bikeId];
+      sh.colorEquipped = nextEq;
+      showToast('STOCK PAINT EQUIPPED!', 'text-stone-200');
+    } else {
+      const ownedList = sh.colorsOwned[bikeId] || [];
+      if (!ownedList.includes(colorId)) return;
+      sh.colorEquipped = { ...sh.colorEquipped, [bikeId]: colorId };
+      const cName = CUSTOM_COLORS.find((c) => c.id === colorId)?.name || 'CUSTOM';
+      showToast(`${cName.toUpperCase()} PAINT EQUIPPED!`, 'text-amber-300');
+    }
+    persistShop();
+    soundRef.current?.init();
+    soundRef.current?.playSwitchBlip();
+    setCustomVersion((v) => v + 1);
+  };
+
+  // Hold Trick Combo Helper for Mouse / Touch Buttons (1-6)
+  const bindTrickHoldHandlers = (tid: number) => ({
+    onMouseDown: (e: React.MouseEvent) => {
+      e.preventDefault();
+      const s = simRef.current;
+      s.heldTricks = s.heldTricks.filter((x) => x !== tid);
+      s.heldTricks.push(tid);
+      s.trickId = tid;
+    },
+    onMouseUp: (e: React.MouseEvent) => {
+      e.preventDefault();
+      const s = simRef.current;
+      s.heldTricks = s.heldTricks.filter((x) => x !== tid);
+      s.trickId = s.heldTricks.length ? s.heldTricks[s.heldTricks.length - 1] : 0;
+    },
+    onMouseLeave: () => {
+      const s = simRef.current;
+      s.heldTricks = s.heldTricks.filter((x) => x !== tid);
+      s.trickId = s.heldTricks.length ? s.heldTricks[s.heldTricks.length - 1] : 0;
+    },
+    onTouchStart: (e: React.TouchEvent) => {
+      e.preventDefault();
+      const s = simRef.current;
+      s.heldTricks = s.heldTricks.filter((x) => x !== tid);
+      s.heldTricks.push(tid);
+      s.trickId = tid;
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      e.preventDefault();
+      const s = simRef.current;
+      s.heldTricks = s.heldTricks.filter((x) => x !== tid);
+      s.trickId = s.heldTricks.length ? s.heldTricks[s.heldTricks.length - 1] : 0;
+    },
+    onTouchCancel: () => {
+      const s = simRef.current;
+      s.heldTricks = s.heldTricks.filter((x) => x !== tid);
+      s.trickId = s.heldTricks.length ? s.heldTricks[s.heldTricks.length - 1] : 0;
+    },
+  });
 
   // Secret code submit
   const handleSecretSubmit = (code: string) => {
@@ -1646,6 +1891,7 @@ export default function App() {
       shopRef.current.inf = true;
       persistShop();
       updateShopButtonText();
+      setCustomVersion((v) => v + 1);
       showToast('INFINITE MONEY UNLOCKED!', 'text-emerald-300');
     } else {
       showToast('WRONG PASSWORD', 'text-red-300');
@@ -1660,8 +1906,13 @@ export default function App() {
     showToast(`COPIED CODE: ${code}`, 'text-emerald-300');
   };
 
+  void customVersion;
   const currentBike = bikes[currentBikeIdx] || bikes[0];
   const currentMap = MAPS[mapIdx] || MAPS[0];
+  const activeChi = supportsChiBattery(currentBike) && shopRef.current.chiBatteryEquipped.includes(currentBike.id);
+  const activeColorHex = shopRef.current.colorEquipped[currentBike.id]
+    ? CUSTOM_COLORS.find((c) => c.id === shopRef.current.colorEquipped[currentBike.id])?.hex || currentBike.swatch
+    : currentBike.swatch;
   const mpClient = mpRef.current;
   const remoteList = mpClient ? Object.values(mpClient.remotePlayers) : [];
 
@@ -1708,15 +1959,16 @@ export default function App() {
             type="button"
             onClick={cycleBike}
             title="Switch Bike (F)"
-            className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 bg-slate-100 hover:border-amber-400 border-2 border-slate-300 rounded-lg px-2 py-0.5 sm:px-2.5 sm:py-1 shadow cursor-pointer max-w-[135px] sm:max-w-none"
+            className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 bg-slate-100 hover:border-amber-400 border-2 border-slate-300 rounded-lg px-2 py-0.5 sm:px-2.5 sm:py-1 shadow cursor-pointer max-w-[155px] sm:max-w-none"
           >
             <span
               className="w-2.5 h-2.5 rounded-full border border-slate-900 shrink-0"
-              style={{ backgroundColor: currentBike.swatch }}
+              style={{ backgroundColor: activeColorHex }}
             />
             <span className="text-[10px] sm:text-[11px] font-extrabold text-slate-700 truncate sm:whitespace-nowrap">
               {currentBike.name} [F]
             </span>
+            {activeChi ? <Zap className="w-3 h-3 text-sky-600 shrink-0" /> : null}
           </button>
         </div>
 
@@ -1748,7 +2000,7 @@ export default function App() {
             </span>
           </div>
 
-          <div className="pointer-events-auto flex flex-wrap justify-end gap-1 sm:gap-1.5 max-w-[165px] sm:max-w-[250px]">
+          <div className="pointer-events-auto flex flex-wrap justify-end gap-1 sm:gap-1.5 max-w-[180px] sm:max-w-[330px]">
             <button
               type="button"
               onClick={cycleMap}
@@ -1758,13 +2010,21 @@ export default function App() {
               <span>{currentMap.name}</span>
             </button>
             <button
-              ref={btnShopRef}
               type="button"
               onClick={() => setShopOpen(true)}
               className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[10px] sm:text-xs font-black border border-amber-300 shadow whitespace-nowrap cursor-pointer"
             >
               <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span>Shop ${shopRef.current.inf ? '∞' : shopRef.current.shown}</span>
+              <span ref={btnShopRef}>Shop ${shopRef.current.inf ? '∞' : shopRef.current.shown}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCustomOpen(true)}
+              aria-label="Customize Bike"
+              className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-stone-950 text-[10px] sm:text-xs font-black border border-sky-200 shadow whitespace-nowrap cursor-pointer"
+            >
+              <Palette className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span>Customize</span>
             </button>
             <button
               type="button"
@@ -1881,8 +2141,12 @@ export default function App() {
                 <span className="font-mono-num text-amber-300 font-bold shrink-0">A / D or ← / →</span>
               </div>
               <div className="flex items-center justify-between gap-3 text-left">
-                <span>Stoppie / Seat / Hand Drag</span>
-                <span className="font-mono-num text-amber-300 font-bold shrink-0">Shift+S · 1 · 2</span>
+                <span>Stoppie / Wheelie Combos</span>
+                <span className="font-mono-num text-amber-300 font-bold shrink-0">Shift+S · 1–6</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 text-left">
+                <span>Foot Drag / No Hander / Super</span>
+                <span className="font-mono-num text-sky-300 font-bold shrink-0">3 · 4 · 5 · 6</span>
               </div>
               <div className="flex items-center justify-between gap-3 text-left">
                 <span>Bike / Helmet / Rider / Pause</span>
@@ -1976,6 +2240,30 @@ export default function App() {
           </button>
         </div>
 
+        {mode === 'PLAYING' ? (
+          <div className="hidden md:flex items-center gap-1.5 pointer-events-auto bg-stone-950/75 border border-stone-700/80 rounded-xl px-2 py-1.5 shadow-lg">
+            {[
+              { id: 1, label: 'Seat' },
+              { id: 2, label: 'Hand' },
+              { id: 3, label: 'Foot' },
+              { id: 4, label: 'No Hand' },
+              { id: 5, label: 'Super' },
+              { id: 6, label: 'Double' },
+            ].map((tr) => (
+              <button
+                key={tr.id}
+                type="button"
+                aria-label={`Hold trick ${tr.id} ${tr.label}`}
+                {...bindTrickHoldHandlers(tr.id)}
+                className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-amber-500 hover:text-stone-950 text-stone-100 text-[11px] font-black border border-stone-600 cursor-pointer transition"
+              >
+                <span className="text-amber-400 mr-1">{tr.id}</span>
+                {tr.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         <div className="flex gap-1.5 sm:gap-2.5 pointer-events-auto">
           <button
             id="btnBrake"
@@ -2024,11 +2312,32 @@ export default function App() {
         shop={shopRef.current}
         onEquip={(idx) => equipBikeIndex(idx, true)}
         onBuy={handleBuyBike}
+        onOpenCustomize={() => {
+          setShopOpen(false);
+          setCustomOpen(true);
+        }}
         onOpenCodes={() => {
           setShopOpen(false);
           setPwOpen(true);
         }}
         onClose={() => setShopOpen(false)}
+      />
+
+      <CustomizeModal
+        open={customOpen}
+        bikes={bikes}
+        currentBikeIndex={currentBikeIdx}
+        shop={shopRef.current}
+        onSelectBike={(idx) => equipBikeIndex(idx, true)}
+        onBuyChiBattery={handleBuyChiBattery}
+        onToggleChiBattery={handleToggleChiBattery}
+        onBuyColor={handleBuyColor}
+        onEquipColor={handleEquipColor}
+        onOpenShop={() => {
+          setCustomOpen(false);
+          setShopOpen(true);
+        }}
+        onClose={() => setCustomOpen(false)}
       />
 
       <MultiplayerModal

@@ -1,4 +1,5 @@
 import { HELMETS } from './config';
+import { supportsChiBattery } from './physics';
 import type { BikeColors, BikeSpec, RiderPose, SuspensionState } from './types';
 
 export interface RenderBikeParams {
@@ -11,6 +12,8 @@ export interface RenderBikeParams {
   helmetIndex: number;
   normalRider: boolean;
   suspension?: SuspensionState;
+  chiBattery?: boolean;
+  customColorHex?: string;
 }
 
 const SLATE_REF = { rearX: 322, rearY: 530, frontX: 770, tireR: 95 };
@@ -22,6 +25,121 @@ const KAWI_REF = { rearX: 280, rearY: 540, frontX: 960, tireR: 138 };
 const GOLF_REF = { rearX: 250, rearY: 560, frontX: 720, tireR: 92 };
 const MTB_REF = { rearX: 217, rearY: 214, frontX: 473, tireR: 72 };
 const CORN_REF = { wb: 190, tireR: 42 };
+
+function shadeHex(hex: string, delta: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const clamp255 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const r = clamp255(((n >> 16) & 255) + delta);
+  const g = clamp255(((n >> 8) & 255) + delta);
+  const b = clamp255((n & 255) + delta);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
+function makeColorRamp(hex: string): [string, string, string] {
+  return [shadeHex(hex, 36), hex, shadeHex(hex, -44)];
+}
+
+function drawChiBatteryPack(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  angle = 0,
+): void {
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate(angle);
+  ctx.translate(-w / 2, -h / 2);
+
+  // Small top connector lug peeking above top-left edge (matching photo)
+  ctx.fillStyle = '#0a0f18';
+  ctx.strokeStyle = '#04070c';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(w * 0.14, -h * 0.035, w * 0.24, h * 0.06, 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Main obsidian-navy casing with signature gentle downward slope left-to-right at top
+  const slope = h * 0.065;
+  ctx.beginPath();
+  ctx.moveTo(0, 2);
+  ctx.lineTo(w, slope);
+  ctx.lineTo(w, h);
+  ctx.lineTo(0, h);
+  ctx.closePath();
+
+  const bodyGrad = ctx.createLinearGradient(0, 0, w, h);
+  bodyGrad.addColorStop(0, '#132033');
+  bodyGrad.addColorStop(0.55, '#0b1220');
+  bodyGrad.addColorStop(1, '#060a13');
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+
+  // Clip vertical fine 3D-printed/extruded striations inside the casing
+  ctx.save();
+  ctx.clip();
+  const ribStep = Math.max(2.2, w / 22);
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.lineWidth = Math.max(0.9, w / 65);
+  for (let rx = ribStep * 0.5; rx < w; rx += ribStep) {
+    ctx.beginPath();
+    ctx.moveTo(rx, 0);
+    ctx.lineTo(rx, h);
+    ctx.stroke();
+  }
+  // Subtle top bevel highlight
+  ctx.strokeStyle = 'rgba(186, 230, 253, 0.26)';
+  ctx.lineWidth = Math.max(1.5, h * 0.018);
+  ctx.beginPath();
+  ctx.moveTo(0, 2);
+  ctx.lineTo(w, slope);
+  ctx.stroke();
+  ctx.restore();
+
+  // Outer silhouette stroke
+  ctx.strokeStyle = '#04070c';
+  ctx.lineWidth = Math.max(2, w * 0.045);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 2);
+  ctx.lineTo(w, slope);
+  ctx.lineTo(w, h);
+  ctx.lineTo(0, h);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Signature Ice-Blue ChiBattery Interlocking Triangle Emblem at bottom-left
+  const cx = w * 0.38;
+  const cy = h * 0.8;
+  const r = Math.min(w * 0.26, h * 0.13);
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let i = 0; i < 3; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI * 2) / 3);
+    ctx.fillStyle = '#bae6fd';
+    ctx.strokeStyle = '#071324';
+    ctx.lineWidth = Math.max(1.2, r * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.22, -r * 0.95);
+    ctx.lineTo(r * 0.18, -r * 0.95);
+    ctx.lineTo(r * 0.92, r * 0.34);
+    ctx.lineTo(r * 0.52, r * 0.56);
+    ctx.lineTo(-r * 0.02, -r * 0.38);
+    ctx.lineTo(-r * 0.38, -r * 0.16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  ctx.restore();
+}
 
 function makeGrad(
   ctx: CanvasRenderingContext2D,
@@ -594,6 +712,32 @@ function handDragTarget(
   return { x: hx, y: hy, ex: S.x + dx / 2 + px * bulge, ey: S.y + dy / 2 + py * bulge };
 }
 
+function footDragTarget(
+  hip: [number, number],
+  kv: number,
+  baseAnkle: { x: number; y: number },
+  w: number,
+  wheelAngle: number,
+  wheelRadius: number,
+): { x: number; y: number } {
+  const a = Math.min(Math.max(wheelAngle, 0.3), 1.32);
+  const wx = -62;
+  const wy = wheelRadius - 5;
+  const tx = wx * Math.cos(a) - wy * Math.sin(a);
+  const ty = wx * Math.sin(a) + wy * Math.cos(a);
+  const F = { x: (tx - hip[0]) / kv, y: (ty - hip[1]) / kv };
+  const dist = Math.hypot(F.x, F.y) || 1;
+  const maxLegReach = 244;
+  if (dist > maxLegReach) {
+    F.x = (F.x / dist) * maxLegReach;
+    F.y = (F.y / dist) * maxLegReach;
+  }
+  return {
+    x: baseAnkle.x + (F.x - baseAnkle.x) * w,
+    y: baseAnkle.y + (F.y - baseAnkle.y) * w,
+  };
+}
+
 function drawBlackRider(
   ctx: CanvasRenderingContext2D,
   hip: [number, number],
@@ -611,7 +755,10 @@ function drawBlackRider(
     a[0] + (b[0] - a[0]) * t,
     a[1] + (b[1] - a[1]) * t,
   ];
-  const nextAnkle = pose.fSeat ? lerp2(ankle, [seatHip[0] - 4, seatHip[1] - 9], pose.fSeat) : ankle;
+  let nextAnkle: [number, number] = pose.fSeat ? lerp2(ankle, [seatHip[0] - 4, seatHip[1] - 9], pose.fSeat) : ankle;
+  if (pose.superman > 0.01) {
+    nextAnkle = lerp2(nextAnkle, [nextHip[0] - 88, nextHip[1] + 4], pose.superman);
+  }
   const nextLean = lean * (1 - pose.leanW) + pose.leanAbs * pose.leanW + pose.leanAdd;
 
   const kv = 41 / 131;
@@ -629,18 +776,22 @@ function drawBlackRider(
   ctx.lineCap = 'round';
 
   const A = { x: (nextAnkle[0] - nextHip[0]) / kv, y: (nextAnkle[1] - nextHip[1]) / kv };
+  const A_near = pose.foot > 0.03 ? footDragTarget(nextHip, kv, A, pose.foot, wheelAngle, wheelRadius) : A;
   const G = { x: (grip[0] - nextHip[0]) / kv, y: (grip[1] - nextHip[1]) / kv };
 
-  // Leg IK (knee bends forward cleanly)
-  const dA = Math.hypot(A.x, A.y) || 1;
-  const T = Math.max(230, dA * 1.06);
-  const la = T * 0.42;
-  const lb = T * 0.58;
-  const ux = A.x / dA;
-  const uy = A.y / dA;
-  const along = (la * la - lb * lb + dA * dA) / (2 * dA);
-  const hh = Math.sqrt(Math.max(0, la * la - along * along));
-  const knee = { x: ux * along + uy * hh, y: uy * along - ux * hh };
+  const solveKnee = (footPt: { x: number; y: number }) => {
+    const dA = Math.hypot(footPt.x, footPt.y) || 1;
+    const T = Math.max(230, dA * 1.06);
+    const la = T * 0.42;
+    const lb = T * 0.58;
+    const ux = footPt.x / dA;
+    const uy = footPt.y / dA;
+    const along = (la * la - lb * lb + dA * dA) / (2 * dA);
+    const hh = Math.sqrt(Math.max(0, la * la - along * along));
+    return { x: ux * along + uy * hh, y: uy * along - ux * hh };
+  };
+  const kneeFar = solveKnee(A);
+  const kneeNear = solveKnee(A_near);
 
   const c = Math.cos(nextLean);
   const sn = Math.sin(nextLean);
@@ -690,19 +841,24 @@ function drawBlackRider(
     const hd = handDragTarget(nextHip, kv, S2, pose.hand, wheelAngle, wheelRadius);
     const E2 = { x: hd.ex, y: hd.ey };
     drawArm(S2, E2, { x: hd.x, y: hd.y }, hd.x, hd.y, 14, 11, Math.atan2(hd.y - hd.ey, hd.x - hd.ex), SKIN_BACK, 54);
+  } else if (pose.noHand > 0.05) {
+    const nh2x = S2.x - 102 * pose.noHand + (G.x - S2.x) * (1 - pose.noHand);
+    const nh2y = S2.y - 68 * pose.noHand + (G.y - S2.y) * (1 - pose.noHand);
+    const e2 = { x: (S2.x + nh2x) / 2 - 12, y: (S2.y + nh2y) / 2 + 24 };
+    drawArm(S2, e2, { x: nh2x, y: nh2y }, nh2x, nh2y, 14, 11, Math.atan2(nh2y - e2.y, nh2x - e2.x), SKIN_BACK, 50);
   }
 
-  // Far-side grey leg & black shoe silhouette peeking behind front leg
-  smoothLimb(ctx, [[12, -16], [knee.x + 14, knee.y - 26], [A.x + 8, A.y - 10]], '#6d6f77', OUT, 42, 7);
+  // Far-side grey leg & black shoe silhouette staying planted on peg
+  smoothLimb(ctx, [[12, -16], [kneeFar.x + 14, kneeFar.y - 26], [A.x + 8, A.y - 10]], '#6d6f77', OUT, 42, 7);
   ctx.save();
   ctx.translate(A.x + 6, A.y - 8);
   smoothPoly(ctx, [[-28, 4], [8, -10], [28, 12], [22, 34], [-26, 30]], '#121215', OUT, 3, 0.25);
   ctx.restore();
 
-  // Near grey riding pants
+  // Near grey riding pants (extends backward during Foot Drag or Superman)
   smoothLimb(
     ctx,
-    [[0, 0], [knee.x, knee.y], [A.x, A.y]],
+    [[0, 0], [kneeNear.x, kneeNear.y], [A_near.x, A_near.y]],
     makeGrad(ctx, 0, -40, 80, 180, ['#9a9ca3', '#8b8d94', '#76787f']),
     OUT,
     52,
@@ -711,7 +867,8 @@ function drawBlackRider(
 
   // Clean solid black riding shoe
   ctx.save();
-  ctx.translate(A.x, A.y);
+  ctx.translate(A_near.x, A_near.y);
+  ctx.rotate(pose.foot * -0.35 + pose.superman * 0.45);
   smoothPoly(ctx, [[-44, 14], [0, -14], [38, 22], [32, 46], [-38, 46]], '#151518', OUT, 3.5, 0.26);
   smoothPoly(ctx, [[-44, -36], [-24, -42], [-18, 26], [-38, 38]], '#1c1c20', OUT, 3, 0.24);
   ctx.restore();
@@ -820,10 +977,24 @@ function drawBlackRider(
   }
   ctx.restore();
 
-  // Near Arm holding handlebar (rendered over torso & thigh)
-  const W = { x: G.x - 9, y: G.y + 3 };
-  const dx = W.x - S.x;
-  const dy = W.y - S.y;
+  // Near Arm holding handlebar (or swept outward/back during NO HANDER!)
+  const W_grip = { x: G.x - 9, y: G.y + 3 };
+  const handTarget =
+    pose.noHand > 0.01
+      ? {
+          x: W_grip.x + (S.x - 108 - W_grip.x) * pose.noHand,
+          y: W_grip.y + (S.y - 48 - W_grip.y) * pose.noHand,
+        }
+      : W_grip;
+  const glovePos =
+    pose.noHand > 0.01
+      ? {
+          x: G.x + (handTarget.x - G.x) * pose.noHand,
+          y: G.y + (handTarget.y - G.y) * pose.noHand,
+        }
+      : G;
+  const dx = handTarget.x - S.x;
+  const dy = handTarget.y - S.y;
   const d = Math.hypot(dx, dy) || 1;
   const total = Math.max(164, d * 1.12);
   const half = total / 2;
@@ -831,7 +1002,7 @@ function drawBlackRider(
   const py = dx / d;
   const eh = Math.sqrt(Math.max(0, half * half - (d / 2) * (d / 2)));
   const E = { x: S.x + dx / 2 + px * eh, y: S.y + dy / 2 + py * eh };
-  drawArm(S, E, W, G.x, G.y, 13, 11, Math.atan2(G.y - E.y, G.x - E.x), SKIN, 46);
+  drawArm(S, E, handTarget, glovePos.x, glovePos.y, 13, 11, Math.atan2(glovePos.y - E.y, glovePos.x - E.x), SKIN, 46);
 
   ctx.restore();
 }
@@ -853,7 +1024,10 @@ function drawCornRider(
     a[0] + (b[0] - a[0]) * t,
     a[1] + (b[1] - a[1]) * t,
   ];
-  const nextAnkle = pose.fSeat ? lerp2(ankle, [seatHip[0] - 4, seatHip[1] - 9], pose.fSeat) : ankle;
+  let nextAnkle: [number, number] = pose.fSeat ? lerp2(ankle, [seatHip[0] - 4, seatHip[1] - 9], pose.fSeat) : ankle;
+  if (pose.superman > 0.01) {
+    nextAnkle = lerp2(nextAnkle, [nextHip[0] - 88, nextHip[1] + 4], pose.superman);
+  }
   const nextLean = lean * (1 - pose.leanW) + pose.leanAbs * pose.leanW + pose.leanAdd;
 
   const kv = 41 / 131;
@@ -868,21 +1042,22 @@ function drawCornRider(
   ctx.lineCap = 'round';
 
   const A = { x: (nextAnkle[0] - nextHip[0]) / kv, y: (nextAnkle[1] - nextHip[1]) / kv };
+  const A_near = pose.foot > 0.03 ? footDragTarget(nextHip, kv, A, pose.foot, wheelAngle, wheelRadius) : A;
   const G = { x: (grip[0] - nextHip[0]) / kv, y: (grip[1] - nextHip[1]) / kv };
 
-  const dA = Math.hypot(A.x, A.y) || 1;
+  const dA = Math.hypot(A_near.x, A_near.y) || 1;
   const T = Math.max(230, dA * 1.06);
   const la = T * 0.42;
   const lb = T * 0.58;
-  const ux = A.x / dA;
-  const uy = A.y / dA;
+  const ux = A_near.x / dA;
+  const uy = A_near.y / dA;
   const along = (la * la - lb * lb + dA * dA) / (2 * dA);
   const hh = Math.sqrt(Math.max(0, la * la - along * along));
   const knee = { x: ux * along + uy * hh, y: uy * along - ux * hh };
-  smoothLimb(ctx, [[0, 0], [knee.x, knee.y], [A.x, A.y]], YEL, INK, 34, 8);
+  smoothLimb(ctx, [[0, 0], [knee.x, knee.y], [A_near.x, A_near.y]], YEL, INK, 34, 8);
 
   ctx.save();
-  ctx.translate(A.x, A.y);
+  ctx.translate(A_near.x, A_near.y);
   ctx.fillStyle = '#f8fafc';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4;
@@ -1013,7 +1188,18 @@ function drawCornRider(
   const sx = 70;
   const sy = -92;
   const S = { x: sx * c - sy * sn, y: sx * sn + sy * c };
-  const W = { x: G.x - 14, y: G.y + 4 };
+  const W_grip = { x: G.x - 14, y: G.y + 4 };
+  const W =
+    pose.noHand > 0.01
+      ? {
+          x: W_grip.x + (S.x - 102 - W_grip.x) * pose.noHand,
+          y: W_grip.y + (S.y - 44 - W_grip.y) * pose.noHand,
+        }
+      : W_grip;
+  const glovePos =
+    pose.noHand > 0.01
+      ? { x: G.x + (W.x - G.x) * pose.noHand, y: G.y + (W.y - G.y) * pose.noHand }
+      : G;
   const dx = W.x - S.x;
   const dy = W.y - S.y;
   const d = Math.hypot(dx, dy) || 1;
@@ -1028,7 +1214,7 @@ function drawCornRider(
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(G.x, G.y, 22, 0, Math.PI * 2);
+  ctx.arc(glovePos.x, glovePos.y, 22, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -1055,10 +1241,14 @@ function drawSlateBikeAndRider(
   helmetIndex: number,
   wheelAngle: number,
   frontComp: number,
+  chiBattery = false,
+  customColorHex?: string,
 ): void {
   const k = r / SLATE_REF.tireR;
   const OUT = '#0f172a';
   const fDrop = frontComp * 1.4;
+  const bodyRamp = customColorHex ? makeColorRamp(customColorHex) : ['#ffffff', '#e2e8f0', '#cbd5e1'];
+  const tipCol = customColorHex || '#f8fafc';
 
   ctx.save();
   ctx.scale(k, k);
@@ -1069,6 +1259,7 @@ function drawSlateBikeAndRider(
   // Front wheel
   drawCleanMotoWheel(ctx, SLATE_REF.frontX, SLATE_REF.rearY - fDrop, SLATE_REF.tireR, frontRot, {
     rimColor: '#94a3b8',
+    rimPinColor: customColorHex,
     hubColor: '#64748b',
     spokeColor: '#cbd5e1',
     rotorRadius: 42,
@@ -1090,7 +1281,7 @@ function drawSlateBikeAndRider(
 
   // Rear shock absorber
   smoothLimb(ctx, [[474, 412], [442, 488]], '#334155', OUT, 14, 4);
-  smoothLimb(ctx, [[466, 428], [450, 470]], '#f8fafc', '#475569', 8, 2);
+  smoothLimb(ctx, [[466, 428], [450, 470]], tipCol, '#475569', 8, 2);
 
   // Tapered brushed aluminum swingarm
   smoothPoly(
@@ -1112,7 +1303,7 @@ function drawSlateBikeAndRider(
     3.2,
     0.26,
   );
-  smoothPoly(ctx, [[344, 341], [400, 346], [394, 362], [378, 352]], '#f8fafc', OUT, 2.5, 0.28);
+  smoothPoly(ctx, [[344, 341], [400, 346], [394, 362], [378, 352]], tipCol, OUT, 2.5, 0.28);
 
   // Frame block
   smoothPoly(
@@ -1124,49 +1315,53 @@ function drawSlateBikeAndRider(
     0.24,
   );
 
-  // Smooth sculpted white battery shroud
+  // Smooth sculpted battery shroud
   smoothPoly(
     ctx,
     [[545, 392], [566, 372], [642, 348], [660, 360], [630, 440], [606, 500], [582, 526], [522, 546], [498, 520], [514, 470], [534, 420]],
-    makeGrad(ctx, 500, 348, 660, 546, ['#ffffff', '#e2e8f0', '#cbd5e1']),
+    makeGrad(ctx, 500, 348, 660, 546, bodyRamp),
     OUT,
     3.2,
     0.26,
   );
   drawSpecularHighlight(ctx, [[566, 374], [614, 358], [648, 360]], 0.75, 3);
 
-  // Gloss black battery core panel + Slate triangle emblem
-  smoothPoly(
-    ctx,
-    [[566, 388], [604, 381], [612, 402], [597, 468], [606, 498], [560, 506], [540, 488], [548, 432]],
-    makeGrad(ctx, 540, 381, 612, 506, ['#27272a', '#09090b']),
-    OUT,
-    2.5,
-    0.22,
-  );
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(573, 462);
-  ctx.lineTo(589, 491);
-  ctx.lineTo(557, 491);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(573, 473);
-  ctx.lineTo(581, 487);
-  ctx.lineTo(565, 487);
-  ctx.closePath();
-  ctx.stroke();
+  if (chiBattery) {
+    drawChiBatteryPack(ctx, 546, 382, 62, 126, 0.16);
+  } else {
+    // Gloss black battery core panel + Slate triangle emblem
+    smoothPoly(
+      ctx,
+      [[566, 388], [604, 381], [612, 402], [597, 468], [606, 498], [560, 506], [540, 488], [548, 432]],
+      makeGrad(ctx, 540, 381, 612, 506, ['#27272a', '#09090b']),
+      OUT,
+      2.5,
+      0.22,
+    );
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(573, 462);
+    ctx.lineTo(589, 491);
+    ctx.lineTo(557, 491);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(573, 473);
+    ctx.lineTo(581, 487);
+    ctx.lineTo(565, 487);
+    ctx.closePath();
+    ctx.stroke();
 
-  ctx.save();
-  ctx.translate(602, 395);
-  ctx.rotate(-0.16);
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'italic 700 22px "Brush Script MT", "Segoe Script", cursive';
-  ctx.fillText('Slate', 0, 0);
-  ctx.restore();
+    ctx.save();
+    ctx.translate(602, 395);
+    ctx.rotate(-0.16);
+    ctx.fillStyle = customColorHex ? '#ffffff' : '#0f172a';
+    ctx.font = 'italic 700 22px "Brush Script MT", "Segoe Script", cursive';
+    ctx.fillText('Slate', 0, 0);
+    ctx.restore();
+  }
 
   // Front fork (telescopes cleanly with frontComp)
   cylinderTube(ctx, [646, 328], [714, 430 - fDrop * 0.5], 21, ['#eab308', '#ca8a04', '#854d0e'], '#422006', 4);
@@ -1174,7 +1369,7 @@ function drawSlateBikeAndRider(
   smoothPoly(
     ctx,
     [[700, 408 - fDrop * 0.5], [724, 402 - fDrop * 0.5], [790, 544 - fDrop], [764, 558 - fDrop]],
-    makeGrad(ctx, 700, 402, 790, 558, ['#ffffff', '#e2e8f0']),
+    makeGrad(ctx, 700, 402, 790, 558, [bodyRamp[0], bodyRamp[1]]),
     OUT,
     3,
     0.2,
@@ -1206,15 +1401,24 @@ function drawVargBikeAndRider(
   helmetIndex: number,
   wheelAngle: number,
   frontComp: number,
+  chiBattery = false,
+  customColorHex?: string,
 ): void {
   const k = r / VARG_REF.tireR;
   const OUT = '#09090b';
   const C: BikeColors = {
-    body: '#18181b',
-    fender: '#141417',
+    body: customColorHex || '#18181b',
+    fender: customColorHex || '#141417',
     swing: '#cbd5e1',
     fork: '#d6c58a',
     ...colors,
+    ...(customColorHex
+      ? {
+          body: customColorHex,
+          fender: customColorHex,
+          accent: shadeHex(customColorHex, 52),
+        }
+      : {}),
   };
   const fDrop = frontComp * 1.9;
 
@@ -1283,12 +1487,16 @@ function drawVargBikeAndRider(
   smoothPoly(
     ctx,
     [[405, 325], [520, 336], [640, 346], [780, 350], [880, 318], [915, 296], [952, 340], [988, 368], [962, 410], [905, 452], [868, 428], [780, 424], [742, 472], [702, 494], [640, 460], [588, 410], [540, 368], [500, 346]],
-    makeGrad(ctx, 430, 296, 960, 490, [C.body, C.body, '#09090b']),
+    makeGrad(ctx, 430, 296, 960, 490, [shadeHex(C.body, 22), C.body, shadeHex(C.body, -48)]),
     OUT,
     4,
     0.24,
   );
   drawSpecularHighlight(ctx, [[450, 332], [580, 348], [750, 356]], 0.25, 4);
+
+  if (chiBattery) {
+    drawChiBatteryPack(ctx, 766, 382, 74, 146, 0.14);
+  }
 
   if (C.accent) {
     smoothPoly(ctx, [[690, 352], [790, 350], [880, 324], [905, 328], [820, 362], [700, 372]], C.accent, null, 0, 0.22);
@@ -1334,13 +1542,16 @@ function drawCrfBikeAndRider(
   helmetIndex: number,
   wheelAngle: number,
   frontComp: number,
+  customColorHex?: string,
 ): void {
   const k = r / CRF_REF.tireR;
   const OUT = '#111114';
-  const RED_E = '#4a0006';
+  const RED_E = customColorHex ? shadeHex(customColorHex, -86) : '#4a0006';
   const fDrop = frontComp * 2.2;
-  const redGrad = (x0: number, y0: number, x1: number, y1: number) =>
-    makeGrad(ctx, x0, y0, x1, y1, ['#ff4a3d', '#e1121a', '#a30b12', '#74080d']);
+  const crfStops = customColorHex
+    ? [shadeHex(customColorHex, 34), customColorHex, shadeHex(customColorHex, -32), shadeHex(customColorHex, -66)]
+    : ['#ff4a3d', '#e1121a', '#a30b12', '#74080d'];
+  const redGrad = (x0: number, y0: number, x1: number, y1: number) => makeGrad(ctx, x0, y0, x1, y1, crfStops);
   const alu = ['#eef0f3', '#b8bbc2', '#82858d', '#585a60'];
 
   ctx.save();
@@ -1491,11 +1702,11 @@ function drawCrfBikeAndRider(
   );
   drawSpecularHighlight(ctx, [[216, 260], [356, 286], [478, 336]], 0.32, 4.5);
 
-  // All-red sculpted CRF seat flowing up to matte-black gas tank cap
+  // Sculpted CRF seat flowing up to matte-black gas tank cap
   smoothPoly(
     ctx,
     [[248, 254], [414, 276], [564, 274], [674, 224], [748, 218], [786, 254], [676, 296], [534, 326], [356, 294]],
-    makeGrad(ctx, 250, 218, 250, 326, ['#f02929', '#cc1016', '#8d090e']),
+    makeGrad(ctx, 250, 218, 250, 326, crfStops.slice(0, 3)),
     RED_E,
     4,
     0.25,
@@ -1616,16 +1827,15 @@ function drawSurronBikeAndRider(
   helmetIndex: number,
   wheelAngle: number,
   frontComp: number,
+  chiBattery = false,
+  customColorHex?: string,
 ): void {
   const k = r / SURRON_REF.tireR;
   const OUT = '#09090b';
-  const SAGE_LT = '#6aa672';
-  const SAGE = '#538959';
-  const SAGE_DK = '#3a623f';
+  const bodyRamp = customColorHex ? makeColorRamp(customColorHex) : ['#6aa672', '#538959', '#3a623f'];
   const BLK = '#151518';
   const fDrop = frontComp * 1.8;
-  const sageGrad = (x0: number, y0: number, x1: number, y1: number) =>
-    makeGrad(ctx, x0, y0, x1, y1, [SAGE_LT, SAGE, SAGE_DK]);
+  const sageGrad = (x0: number, y0: number, x1: number, y1: number) => makeGrad(ctx, x0, y0, x1, y1, bodyRamp);
 
   ctx.save();
   ctx.scale(k, k);
@@ -1684,27 +1894,31 @@ function drawSurronBikeAndRider(
   ctx.fill();
   ctx.stroke();
 
-  // Tall matte-black ribbed battery box inside frame cradle
-  smoothPoly(
-    ctx,
-    [[476, 198], [562, 180], [604, 212], [562, 384], [480, 378]],
-    makeGrad(ctx, 476, 180, 604, 384, ['#232328', '#141418', '#0b0b0d']),
-    OUT,
-    4,
-    0.16,
-  );
-  // Vertical cooling fins on battery casing
-  ctx.strokeStyle = '#2c2c34';
-  ctx.lineWidth = 3;
-  for (let i = 0; i < 4; i++) {
-    const bx = 510 + i * 16;
-    ctx.beginPath();
-    ctx.moveTo(bx, 224);
-    ctx.lineTo(bx - 12, 336);
-    ctx.stroke();
+  // Tall matte-black ribbed battery box inside frame cradle (or ChiBattery upgrade pack)
+  if (chiBattery) {
+    drawChiBatteryPack(ctx, 488, 186, 92, 188, 0.14);
+  } else {
+    smoothPoly(
+      ctx,
+      [[476, 198], [562, 180], [604, 212], [562, 384], [480, 378]],
+      makeGrad(ctx, 476, 180, 604, 384, ['#232328', '#141418', '#0b0b0d']),
+      OUT,
+      4,
+      0.16,
+    );
+    // Vertical cooling fins on battery casing
+    ctx.strokeStyle = '#2c2c34';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      const bx = 510 + i * 16;
+      ctx.beginPath();
+      ctx.moveTo(bx, 224);
+      ctx.lineTo(bx - 12, 336);
+      ctx.stroke();
+    }
+    // Angled textured black top battery lid
+    smoothPoly(ctx, [[474, 194], [556, 170], [584, 184], [506, 206]], '#1c1c21', OUT, 3.5, 0.22);
   }
-  // Angled textured black top battery lid
-  smoothPoly(ctx, [[474, 194], [556, 170], [584, 184], [506, 206]], '#1c1c21', OUT, 3.5, 0.22);
 
   // Slim matte-black rear tail & curved saddle
   smoothPoly(
@@ -1811,10 +2025,13 @@ function drawEboxPitBikeAndRider(
   helmetIndex: number,
   wheelAngle: number,
   frontComp: number,
+  chiBattery = false,
+  customColorHex?: string,
 ): void {
   const k = r / EBOX_REF.tireR;
   const OUT = '#09090b';
-  const STEEL = '#2d2d34';
+  const STEEL = customColorHex ? shadeHex(customColorHex, -12) : '#2d2d34';
+  const BODY_RAMP = customColorHex ? makeColorRamp(customColorHex) : ['#2c2c32', '#1b1b20', '#111114'];
   const BLK = '#16161a';
   const fDrop = frontComp * 1.6;
 
@@ -1875,26 +2092,30 @@ function drawEboxPitBikeAndRider(
   ctx.fill();
   ctx.stroke();
 
-  // Armored matte-charcoal trapezoidal battery/controller belly box
+  // Armored trapezoidal battery/controller belly box (or ChiBattery upgrade pack)
   smoothPoly(
     ctx,
     [[398, 396], [428, 434], [516, 422], [546, 368], [560, 266], [456, 286], [408, 344]],
-    makeGrad(ctx, 400, 266, 560, 434, ['#2c2c32', '#1b1b20', '#111114']),
+    makeGrad(ctx, 400, 266, 560, 434, BODY_RAMP),
     OUT,
     4,
     0.18,
   );
-  // Crisp beveled side service hatch & hardware bolts
-  smoothPoly(ctx, [[426, 346], [536, 286], [522, 390], [438, 412]], '#232329', '#3f3f46', 2.4, 0.16);
-  ctx.fillStyle = '#a1a1aa';
-  for (const [bx, by] of [
-    [466, 298],
-    [526, 296],
-    [442, 396],
-  ]) {
-    ctx.beginPath();
-    ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
-    ctx.fill();
+  if (chiBattery) {
+    drawChiBatteryPack(ctx, 436, 286, 86, 134, 0.11);
+  } else {
+    // Crisp beveled side service hatch & hardware bolts
+    smoothPoly(ctx, [[426, 346], [536, 286], [522, 390], [438, 412]], '#232329', '#3f3f46', 2.4, 0.16);
+    ctx.fillStyle = '#a1a1aa';
+    for (const [bx, by] of [
+      [466, 298],
+      [526, 296],
+      [442, 396],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Tubular steel perimeter frame backbone, diagonal brace & lower cradle
@@ -1909,7 +2130,7 @@ function drawEboxPitBikeAndRider(
   smoothPoly(
     ctx,
     [[196, 254], [380, 272], [358, 314], [244, 286]],
-    makeGrad(ctx, 196, 254, 380, 314, ['#27272a', '#16161a']),
+    makeGrad(ctx, 196, 254, 380, 314, customColorHex ? [BODY_RAMP[0], BODY_RAMP[1]] : ['#27272a', '#16161a']),
     OUT,
     3.5,
     0.2,
@@ -1917,7 +2138,7 @@ function drawEboxPitBikeAndRider(
   smoothPoly(
     ctx,
     [[134, 248], [218, 250], [214, 264], [142, 258]],
-    makeGrad(ctx, 134, 248, 218, 264, ['#2c2c32', '#141418']),
+    makeGrad(ctx, 134, 248, 218, 264, customColorHex ? [BODY_RAMP[0], BODY_RAMP[2]] : ['#2c2c32', '#141418']),
     OUT,
     3.2,
     0.24,
@@ -1955,7 +2176,7 @@ function drawEboxPitBikeAndRider(
   smoothPoly(
     ctx,
     [[592, 238], [676, 246], [712, 258], [648, 258], [590, 252]],
-    makeGrad(ctx, 590, 238, 712, 258, ['#2c2c32', '#141418']),
+    makeGrad(ctx, 590, 238, 712, 258, customColorHex ? [BODY_RAMP[0], BODY_RAMP[2]] : ['#2c2c32', '#141418']),
     OUT,
     3.2,
     0.24,
@@ -2008,11 +2229,13 @@ function drawMtbBikeAndRider(
   helmetIndex: number,
   wheelAngle: number,
   frontComp: number,
+  chiBattery = false,
+  customColorHex?: string,
 ): void {
   const k = r / MTB_REF.tireR;
   const OUT = '#14101a';
-  const FR = '#4c3f54';
-  const FRD = '#352b3b';
+  const FR = customColorHex || '#4c3f54';
+  const FRD = customColorHex ? shadeHex(customColorHex, -36) : '#352b3b';
   const BLK = '#111114';
   const fDrop = frontComp * 1.1;
 
@@ -2024,7 +2247,7 @@ function drawMtbBikeAndRider(
 
   drawCleanMotoWheel(ctx, MTB_REF.frontX, MTB_REF.rearY - fDrop, MTB_REF.tireR, frontRot, {
     rimColor: '#27272a',
-    hubColor: '#7c3aed',
+    hubColor: customColorHex || '#7c3aed',
     spokeColor: '#cbd5e1',
     rotorRadius: 36,
     knobs: 28,
@@ -2038,6 +2261,9 @@ function drawMtbBikeAndRider(
   smoothLimb(ctx, [[312, 210], [421, 114]], FR, OUT, 9.5, 2);
   smoothLimb(ctx, [[299, 132], [417, 101]], FR, OUT, 6.5, 2);
   smoothLimb(ctx, [[296, 118], [302, 214]], FRD, OUT, 6.5, 2);
+  if (chiBattery) {
+    drawChiBatteryPack(ctx, 326, 126, 32, 64, 0.72);
+  }
   smoothPoly(ctx, [[272, 108], [301, 111], [301, 118], [275, 116]], BLK, OUT, 1.5, 0.25);
 
   ctx.fillStyle = BLK;
@@ -2072,6 +2298,8 @@ function drawCornBikeAndRider(
   normalRider: boolean,
   wheelAngle: number,
   frontComp: number,
+  chiBattery = false,
+  customColorHex?: string,
 ): void {
   const k = r / CORN_REF.tireR;
   const WB = CORN_REF.wb;
@@ -2091,8 +2319,8 @@ function drawCornBikeAndRider(
   ctx.lineCap = 'round';
 
   drawCleanMotoWheel(ctx, WB, -fDrop, CORN_REF.tireR, frontRot, {
-    rimColor: '#eab308',
-    hubColor: '#16a34a',
+    rimColor: customColorHex || '#eab308',
+    hubColor: customColorHex ? shadeHex(customColorHex, -35) : '#16a34a',
     spokeColor: '#cbd5e1',
     rotorRadius: 34,
     knobs: 24,
@@ -2115,7 +2343,7 @@ function drawCornBikeAndRider(
     ctx.lineTo(100, y);
   }
   ctx.stroke();
-  ctx.fillStyle = '#4caf50';
+  ctx.fillStyle = customColorHex || '#4caf50';
   ctx.beginPath();
   ctx.moveTo(210, -120);
   ctx.lineTo(100, -120);
@@ -2130,6 +2358,10 @@ function drawCornBikeAndRider(
   ctx.strokeStyle = '#1e2a6b';
   ctx.lineWidth = 2.6;
   ctx.stroke();
+
+  if (chiBattery) {
+    drawChiBatteryPack(ctx, 58, -88, 28, 48, 0.12);
+  }
 
   ctx.fillStyle = '#14226b';
   ctx.font = '800 8px Outfit, sans-serif';
@@ -2154,12 +2386,21 @@ function drawKawiBikeAndRider(
   helmetIndex: number,
   wheelAngle: number,
   frontComp: number,
+  customColorHex?: string,
 ): void {
   const k = r / KAWI_REF.tireR;
   const OUT = '#0b0c10';
   const fDrop = frontComp * 1.1;
   const kawiGreen = ['#4ade80', '#22c55e', '#15803d'];
-  const chromeSilver = ['#ffffff', '#e2e8f0', '#94a3b8', '#475569', '#1e293b'];
+  const chromeSilver = customColorHex
+    ? [
+        shadeHex(customColorHex, 55),
+        shadeHex(customColorHex, 18),
+        customColorHex,
+        shadeHex(customColorHex, -42),
+        shadeHex(customColorHex, -72),
+      ]
+    : ['#ffffff', '#e2e8f0', '#94a3b8', '#475569', '#1e293b'];
   const darkMetal = ['#4a4b53', '#2d2e34', '#18181c'];
 
   ctx.save();
@@ -2368,7 +2609,16 @@ function drawKawiBikeAndRider(
   smoothPoly(
     ctx,
     [[476, 326], [514, 258], [596, 240], [684, 262], [744, 306], [682, 348], [564, 362], [484, 350]],
-    makeGrad(ctx, 510, 240, 686, 362, ['#18181b', '#64748b', '#f8fafc', '#334155', '#0f172a']),
+    makeGrad(
+      ctx,
+      510,
+      240,
+      686,
+      362,
+      customColorHex
+        ? [shadeHex(customColorHex, -48), customColorHex, shadeHex(customColorHex, 50), shadeHex(customColorHex, -32), '#0f172a']
+        : ['#18181b', '#64748b', '#f8fafc', '#334155', '#0f172a'],
+    ),
     OUT,
     4,
     0.18,
@@ -2376,7 +2626,14 @@ function drawKawiBikeAndRider(
   smoothPoly(
     ctx,
     [[522, 266], [596, 248], [678, 268], [714, 296], [648, 306], [552, 290]],
-    makeGrad(ctx, 522, 248, 714, 306, ['#ffffff', '#cbd5e1', '#64748b']),
+    makeGrad(
+      ctx,
+      522,
+      248,
+      714,
+      306,
+      customColorHex ? [shadeHex(customColorHex, 60), customColorHex, shadeHex(customColorHex, -35)] : ['#ffffff', '#cbd5e1', '#64748b'],
+    ),
     null,
     0,
     0.16,
@@ -2426,7 +2683,16 @@ function drawKawiBikeAndRider(
   smoothPoly(
     ctx,
     [[744, 272], [848, 248], [954, 294], [1018, 344], [964, 376], [860, 368], [750, 330]],
-    makeGrad(ctx, 744, 248, 1018, 376, ['#1e293b', '#94a3b8', '#e2e8f0', '#334155']),
+    makeGrad(
+      ctx,
+      744,
+      248,
+      1018,
+      376,
+      customColorHex
+        ? [shadeHex(customColorHex, -45), customColorHex, shadeHex(customColorHex, 52), shadeHex(customColorHex, -30)]
+        : ['#1e293b', '#94a3b8', '#e2e8f0', '#334155'],
+    ),
     OUT,
     3.8,
     0.12,
@@ -2495,12 +2761,17 @@ function drawGolfCartAndRider(
   helmetIndex: number,
   wheelAngle: number,
   frontComp = 0,
+  chiBattery = false,
+  customColorHex?: string,
 ): void {
   const k = r / GOLF_REF.tireR;
   const fDrop = frontComp / k;
   const OUT = '#111114';
-  const creamBody = ['#f2f0ec', '#e4e1d9', '#cbc6bc'];
-  const creamShade = ['#dad7cf', '#c4bfb4', '#a8a296'];
+  const creamBody = customColorHex ? makeColorRamp(customColorHex) : ['#f2f0ec', '#e4e1d9', '#cbc6bc'];
+  const creamShade = customColorHex
+    ? [customColorHex, shadeHex(customColorHex, -22), shadeHex(customColorHex, -46)]
+    : ['#dad7cf', '#c4bfb4', '#a8a296'];
+  const seatLeather = ['#f2f0ec', '#e4e1d9', '#cbc6bc'];
   const charcoalTrim = ['#3f4047', '#27272d', '#16161a'];
   const darkSteel = ['#52525b', '#2e2f36', '#18181b'];
 
@@ -2610,7 +2881,7 @@ function drawGolfCartAndRider(
     smoothPoly(
       ctx,
       [[342, 420], [452, 424], [472, 444], [456, 458], [344, 446]],
-      makeGrad(ctx, 342, 420, 472, 458, creamBody),
+      makeGrad(ctx, 342, 420, 472, 458, seatLeather),
       OUT,
       3.2,
       0.26,
@@ -2619,11 +2890,15 @@ function drawGolfCartAndRider(
     smoothPoly(
       ctx,
       [[312, 292], [348, 286], [388, 376], [398, 424], [354, 428], [324, 356]],
-      makeGrad(ctx, 312, 286, 398, 428, creamBody),
+      makeGrad(ctx, 312, 286, 398, 428, seatLeather),
       OUT,
       3.2,
       0.24,
     );
+    // Optional ChiBattery power pack mounted cleanly inside lower under-seat battery bay
+    if (chiBattery) {
+      drawChiBatteryPack(ctx, 408, 424, 52, 74, 0);
+    }
     // Subtle cushion bolster stitching line
     drawSpecularHighlight(ctx, [[334, 306], [362, 366], [376, 412]], 0.35, 2.2);
 
@@ -2701,7 +2976,16 @@ function drawGolfCartAndRider(
     smoothPoly(
       ctx,
       [[264, 106], [588, 106], [604, 118], [248, 118]],
-      makeGrad(ctx, 264, 106, 604, 118, ['#ffffff', '#eceae4', creamShade[0]]),
+      makeGrad(
+        ctx,
+        264,
+        106,
+        604,
+        118,
+        customColorHex
+          ? [shadeHex(customColorHex, 55), creamBody[0], creamShade[0]]
+          : ['#ffffff', '#eceae4', creamShade[0]],
+      ),
       null,
       0,
       0.2,
@@ -2825,10 +3109,23 @@ export function drawRearWheelForBike(
 }
 
 export function renderBikeAndRider(params: RenderBikeParams): void {
-  const { ctx, bike, wheelAngle, rearWheelRot, frontWheelRot, pose, helmetIndex, normalRider, suspension } = params;
+  const {
+    ctx,
+    bike,
+    wheelAngle,
+    rearWheelRot,
+    frontWheelRot,
+    pose,
+    helmetIndex,
+    normalRider,
+    suspension,
+    chiBattery,
+    customColorHex,
+  } = params;
   const r = bike.wheelRadius;
   const rearComp = suspension ? suspension.rearComp : 0;
   const frontComp = suspension ? suspension.frontComp : 0;
+  const showChi = !!chiBattery && supportsChiBattery(bike);
 
   drawRearWheelForBike(ctx, bike, rearWheelRot);
 
@@ -2838,23 +3135,34 @@ export function renderBikeAndRider(params: RenderBikeParams): void {
 
   const fRot = frontWheelRot - wheelAngle;
   if (bike.styleType === 'slate_ebike') {
-    drawSlateBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+    drawSlateBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
   } else if (bike.styleType === 'corn_ebike') {
-    drawCornBikeAndRider(ctx, r, fRot, pose, helmetIndex, normalRider, wheelAngle, frontComp);
+    drawCornBikeAndRider(ctx, r, fRot, pose, helmetIndex, normalRider, wheelAngle, frontComp, showChi, customColorHex);
   } else if (bike.styleType === 'mtb_300') {
-    drawMtbBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+    drawMtbBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
   } else if (bike.styleType === 'stark_varg') {
-    drawVargBikeAndRider(ctx, r, fRot, bike.colors, pose, helmetIndex, wheelAngle, frontComp);
+    drawVargBikeAndRider(
+      ctx,
+      r,
+      fRot,
+      bike.colors,
+      pose,
+      helmetIndex,
+      wheelAngle,
+      frontComp,
+      showChi,
+      customColorHex,
+    );
   } else if (bike.styleType === 'surron') {
-    drawSurronBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+    drawSurronBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
   } else if (bike.styleType === 'ebox_pit') {
-    drawEboxPitBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+    drawEboxPitBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
   } else if (bike.styleType === 'kawasaki') {
-    drawKawiBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+    drawKawiBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, customColorHex);
   } else if (bike.styleType === 'golf_cart') {
-    drawGolfCartAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+    drawGolfCartAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
   } else {
-    drawCrfBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp);
+    drawCrfBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, customColorHex);
   }
 
   ctx.restore();

@@ -62,6 +62,13 @@ export interface HelmetOption {
   vent?: boolean;
 }
 
+export interface CustomPaintColor {
+  id: string;
+  name: string;
+  hex: string;
+  price: number;
+}
+
 export interface RiderPose {
   hx: number;
   hy: number;
@@ -70,6 +77,9 @@ export interface RiderPose {
   leanAdd: number;
   fSeat: number;
   hand: number;
+  foot: number;
+  noHand: number;
+  superman: number;
 }
 
 export interface SuspensionState {
@@ -176,6 +186,10 @@ export interface ShopState {
   secret: boolean;
   golf?: boolean;
   shown: number;
+  chiBatteryOwned: string[];
+  chiBatteryEquipped: string[];
+  colorsOwned: Record<string, string[]>;
+  colorEquipped: Record<string, string>;
 }
 
 export interface RemotePlayerPacket {
@@ -193,6 +207,9 @@ export interface RemotePlayerPacket {
   stoppieAngle: number;
   normalRider: boolean;
   handDrag: number;
+  footDrag?: number;
+  noHand?: number;
+  superman?: number;
   seatStand: number;
   score: number;
   mode: GameMode;

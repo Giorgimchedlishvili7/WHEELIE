@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BIKES, SECRET_GOLF_CART, SECRET_MTB_BIKE } from './config';
+import { BIKES, CHIBATTERY_MAX_MPH, CHIBATTERY_MAX_SPEED, CUSTOM_COLORS, SECRET_GOLF_CART, SECRET_MTB_BIKE, TRICKS } from './config';
 import {
   computeDisplayMph,
   courseHeightAt,
@@ -9,6 +9,7 @@ import {
   STUNT_PARK_MAX_SPEED,
   stepSuspensionSpring,
   stepWheelieKinematics,
+  supportsChiBattery,
 } from './physics';
 
 test('stepSuspensionSpring compresses and settles smoothly without NaN', () => {
@@ -79,4 +80,42 @@ test('getEffectiveSpeedLimits enforces 50 MPH on Stunt Park for all bikes and pr
     assert.equal(normalLimits.maxSpeed, bike.maxSpeed);
     assert.equal(computeDisplayMph(normalLimits.maxSpeed, normalLimits.maxSpeed, normalLimits.maxMph), bike.maxMph);
   }
+});
+
+test('ChiBattery is blocked on gas dirt bikes and boosts electric bikes to 400 MPH', () => {
+  const crf = BIKES.find((b) => b.id === 'dirtbike')!;
+  const kawi = BIKES.find((b) => b.id === 'kawasaki')!;
+  const slate = BIKES.find((b) => b.id === 'slate_ebike')!;
+  const surron = BIKES.find((b) => b.id === 'surron')!;
+
+  assert.equal(supportsChiBattery(crf), false);
+  assert.equal(supportsChiBattery(kawi), false);
+  assert.equal(supportsChiBattery(slate), true);
+  assert.equal(supportsChiBattery(surron), true);
+  assert.equal(supportsChiBattery(SECRET_GOLF_CART), true);
+
+  // Gas dirt bikes stay stock even if flag is passed
+  assert.equal(getEffectiveSpeedLimits(crf, false, true).maxMph, crf.maxMph);
+  assert.equal(getEffectiveSpeedLimits(kawi, false, true).maxMph, kawi.maxMph);
+
+  // Electric bikes boost to 400 MPH on normal tracks
+  const boosted = getEffectiveSpeedLimits(slate, false, true);
+  assert.equal(boosted.maxMph, CHIBATTERY_MAX_MPH);
+  assert.equal(boosted.maxSpeed, CHIBATTERY_MAX_SPEED);
+
+  // Golf Cart keeps its 600 MPH even with ChiBattery
+  assert.equal(getEffectiveSpeedLimits(SECRET_GOLF_CART, false, true).maxMph, 600);
+
+  // Stunt Park remains capped at 50 MPH even with ChiBattery
+  assert.equal(getEffectiveSpeedLimits(slate, true, true).maxMph, STUNT_PARK_MAX_MPH);
+});
+
+test('Customization colors cost $200,000 and tricks 1-6 include key 3 Foot Drag', () => {
+  assert.ok(CUSTOM_COLORS.length >= 6);
+  for (const col of CUSTOM_COLORS) {
+    assert.equal(col.price, 200000);
+  }
+  assert.equal(TRICKS[3].name, 'FOOT DRAG');
+  assert.equal(TRICKS[3].p.foot, 1);
+  assert.ok(TRICKS[4] && TRICKS[5] && TRICKS[6]);
 });

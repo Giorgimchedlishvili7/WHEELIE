@@ -1,4 +1,4 @@
-import type { BikeSpec, HelmetOption, MapName, MapTheme, RiderPose } from './types';
+import type { BikeSpec, CustomPaintColor, HelmetOption, MapName, MapTheme, RiderPose } from './types';
 
 export const BIKES: BikeSpec[] = [
   {
@@ -304,6 +304,22 @@ export const HELMETS: HelmetOption[] = [
   { name: 'BLACK VENTED', color: '#0d0d0f', vent: true },
 ];
 
+export const CHIBATTERY_PRICE = 200000;
+export const CHIBATTERY_MAX_MPH = 400;
+export const CHIBATTERY_MAX_SPEED = 7200;
+export const CHIBATTERY_ACCEL = 6200;
+
+export const CUSTOM_COLORS: CustomPaintColor[] = [
+  { id: 'crimson_red', name: 'CRIMSON RED', hex: '#dc2626', price: 200000 },
+  { id: 'electric_cyan', name: 'ELECTRIC CYAN', hex: '#06b6d4', price: 200000 },
+  { id: 'neon_lime', name: 'NEON SLIME', hex: '#65a30d', price: 200000 },
+  { id: 'cobalt_blue', name: 'COBALT BLUE', hex: '#2563eb', price: 200000 },
+  { id: 'sunset_orange', name: 'SUNSET ORANGE', hex: '#ea580c', price: 200000 },
+  { id: 'royal_violet', name: 'ULTRAVIOLET', hex: '#7c3aed', price: 200000 },
+  { id: 'hot_pink', name: 'HYPER PINK', hex: '#db2777', price: 200000 },
+  { id: 'stealth_gold', name: 'CHAMPION GOLD', hex: '#eab308', price: 200000 },
+];
+
 export const ZERO_POSE: RiderPose = {
   hx: 0,
   hy: 0,
@@ -312,11 +328,18 @@ export const ZERO_POSE: RiderPose = {
   leanAdd: 0,
   fSeat: 0,
   hand: 0,
+  foot: 0,
+  noHand: 0,
+  superman: 0,
 };
 
 export const TRICKS: Record<number, { name: string; mult: number; p: Partial<RiderPose> }> = {
   1: { name: 'SEAT STAND', mult: 1.5, p: { hx: 6, hy: -50, leanAbs: 0.85, leanW: 1, fSeat: 1 } },
   2: { name: 'HAND DRAG', mult: 2, p: { hx: -6, hy: 3, leanAbs: 0.14, leanW: 0.92, hand: 1 } },
+  3: { name: 'FOOT DRAG', mult: 2.5, p: { hx: -10, hy: 4, leanAbs: 0.1, leanW: 0.88, foot: 1 } },
+  4: { name: 'NO HANDER', mult: 3, p: { hx: -4, hy: -6, leanAbs: -0.18, leanW: 0.95, noHand: 1 } },
+  5: { name: 'SUPERMAN', mult: 3.5, p: { hx: -18, hy: -20, leanAbs: 1.15, leanW: 1, superman: 1 } },
+  6: { name: 'DOUBLE DRAG', mult: 4, p: { hx: -12, hy: 5, leanAbs: 0.12, leanW: 0.92, hand: 1, foot: 1 } },
 };
 
 export const PHYSICS = {

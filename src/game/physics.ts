@@ -1,18 +1,35 @@
-import { PHYSICS } from './config';
+import {
+  CHIBATTERY_ACCEL,
+  CHIBATTERY_MAX_MPH,
+  CHIBATTERY_MAX_SPEED,
+  PHYSICS,
+} from './config';
 import type { BikeSpec, InputState, SuspensionState } from './types';
 
 export const TAU = Math.PI * 2;
 export const STUNT_PARK_MAX_MPH = 50;
 export const STUNT_PARK_MAX_SPEED = 900;
 
+export function supportsChiBattery(bike: Pick<BikeSpec, 'soundType' | 'hasExhaust'>): boolean {
+  return bike.soundType !== 'gas' && !bike.hasExhaust;
+}
+
 export function getEffectiveSpeedLimits(
-  bike: Pick<BikeSpec, 'maxMph' | 'maxSpeed'>,
+  bike: Pick<BikeSpec, 'maxMph' | 'maxSpeed' | 'accel' | 'soundType' | 'hasExhaust'>,
   isStuntMap: boolean,
-): { maxMph: number; maxSpeed: number } {
+  hasChiBattery = false,
+): { maxMph: number; maxSpeed: number; accel: number } {
   if (isStuntMap) {
-    return { maxMph: STUNT_PARK_MAX_MPH, maxSpeed: STUNT_PARK_MAX_SPEED };
+    return { maxMph: STUNT_PARK_MAX_MPH, maxSpeed: STUNT_PARK_MAX_SPEED, accel: bike.accel };
   }
-  return { maxMph: bike.maxMph, maxSpeed: bike.maxSpeed };
+  if (hasChiBattery && supportsChiBattery(bike)) {
+    return {
+      maxMph: Math.max(bike.maxMph, CHIBATTERY_MAX_MPH),
+      maxSpeed: Math.max(bike.maxSpeed, CHIBATTERY_MAX_SPEED),
+      accel: Math.max(bike.accel, CHIBATTERY_ACCEL),
+    };
+  }
+  return { maxMph: bike.maxMph, maxSpeed: bike.maxSpeed, accel: bike.accel };
 }
 
 export function computeDisplayMph(speed: number, maxSpeed: number, maxMph: number): number {
