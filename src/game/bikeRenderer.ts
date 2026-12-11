@@ -1,6 +1,22 @@
 import { HELMETS } from './config';
 import { supportsChiBattery } from './physics';
-import type { BikeColors, BikeSpec, RiderPose, SuspensionState } from './types';
+import type {
+  BikeColors,
+  BikeSpec,
+  PlacedSticker,
+  RiderPose,
+  StickerZoneId,
+  SuspensionState,
+} from './types';
+
+export interface StickerAnchorMap {
+  shroud: { x: number; y: number; ang: number };
+  front_plate: { x: number; y: number; ang: number };
+  rear_fender: { x: number; y: number; ang: number };
+  frame: { x: number; y: number; ang: number };
+  swingarm: { x: number; y: number; ang: number };
+  seat_side: { x: number; y: number; ang: number };
+}
 
 export interface RenderBikeParams {
   ctx: CanvasRenderingContext2D;
@@ -14,6 +30,10 @@ export interface RenderBikeParams {
   suspension?: SuspensionState;
   chiBattery?: boolean;
   customColorHex?: string;
+  gutsSeat?: boolean;
+  seatBaseColorHex?: string;
+  seatRibColorHex?: string;
+  stickers?: PlacedSticker[];
 }
 
 const SLATE_REF = { rearX: 322, rearY: 530, frontX: 770, tireR: 95 };
@@ -24,6 +44,8 @@ const EBOX_REF = { rearX: 224, rearY: 448, frontX: 696, tireR: 108 };
 const KAWI_REF = { rearX: 280, rearY: 540, frontX: 960, tireR: 138 };
 const GOLF_REF = { rearX: 250, rearY: 560, frontX: 720, tireR: 92 };
 const MTB_REF = { rearX: 217, rearY: 214, frontX: 473, tireR: 72 };
+const BAT_BIKE_REF = { rearX: 270, rearY: 520, frontX: 860, tireR: 138 };
+const BATMOBILE_REF = { rearX: 280, rearY: 540, frontX: 920, tireR: 112 };
 const CORN_REF = { wb: 190, tireR: 42 };
 
 function shadeHex(hex: string, delta: number): string {
@@ -139,6 +161,355 @@ function drawChiBatteryPack(
   ctx.restore();
 
   ctx.restore();
+}
+
+function drawGutsBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  scale = 1,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+
+  // Dark gripper backing pill + crisp white outer rim
+  ctx.fillStyle = '#09090b';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 26, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Signature bold red GUTS racing text
+  ctx.font = 'italic 900 12px Outfit, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#ffffff';
+  ctx.strokeText('GUTS', 0, 0.5);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillText('GUTS', 0, 0.5);
+  ctx.restore();
+}
+
+function drawStyledSeat(
+  ctx: CanvasRenderingContext2D,
+  pts: [number, number][],
+  ribSpec: {
+    startX: number;
+    endX: number;
+    topY: (x: number) => number;
+    botY: (x: number) => number;
+    skew?: number;
+    ribWidth?: number;
+  },
+  gutsBadge: { x: number; y: number; angle: number; scale?: number },
+  opts: {
+    defaultRamp: string[];
+    stroke?: string;
+    lw?: number;
+    roundness?: number;
+    seatBaseColorHex?: string;
+    gutsSeat?: boolean;
+    seatRibColorHex?: string;
+  },
+): void {
+  const ramp = opts.seatBaseColorHex ? makeColorRamp(opts.seatBaseColorHex) : opts.defaultRamp;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [px, py] of pts) {
+    if (px < minX) minX = px;
+    if (py < minY) minY = py;
+    if (px > maxX) maxX = px;
+    if (py > maxY) maxY = py;
+  }
+
+  smoothPoly(
+    ctx,
+    pts,
+    makeGrad(ctx, minX, minY, maxX, maxY, ramp),
+    opts.stroke || '#09090b',
+    opts.lw ?? 3.2,
+    opts.roundness ?? 0.24,
+  );
+
+  if (opts.gutsSeat) {
+    // 6 crisp GUTS Racing ribbed traction stripes across top contour of seat
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.closePath();
+    ctx.clip();
+
+    const ribCount = 6;
+    const ribColor = opts.seatRibColorHex || '#f8fafc';
+    const skew = ribSpec.skew ?? 9;
+    const rw = ribSpec.ribWidth ?? Math.max(4, Math.abs(ribSpec.endX - ribSpec.startX) / 26);
+    for (let i = 0; i < ribCount; i++) {
+      const t = (i + 0.45) / ribCount;
+      const rx = ribSpec.startX + (ribSpec.endX - ribSpec.startX) * t;
+      const ty = ribSpec.topY(rx) - 4;
+      const by = ribSpec.botY(rx);
+      ctx.fillStyle = ribColor;
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = Math.max(1.2, rw * 0.22);
+      ctx.beginPath();
+      ctx.moveTo(rx - rw * 0.5, ty);
+      ctx.lineTo(rx + rw * 0.5, ty);
+      ctx.lineTo(rx - skew + rw * 0.5, by);
+      ctx.lineTo(rx - skew - rw * 0.5, by);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    drawGutsBadge(ctx, gutsBadge.x, gutsBadge.y, gutsBadge.angle, gutsBadge.scale ?? 1);
+  }
+}
+
+function drawChargingBullOutline(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number,
+  color: string,
+  flip = false,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(flip ? -scale : scale, scale);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.9;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  // Lowered charging bull head + curved horns + muscled shoulder + rear kick legs + curved whip tail
+  ctx.moveTo(18, -2);
+  ctx.lineTo(24, -7);
+  ctx.moveTo(18, -2);
+  ctx.quadraticCurveTo(22, 3, 17, 7);
+  ctx.lineTo(9, 7);
+  ctx.lineTo(13, 13);
+  ctx.moveTo(7, 6);
+  ctx.lineTo(1, 13);
+  ctx.moveTo(9, 7);
+  ctx.quadraticCurveTo(2, 5, -9, 6);
+  ctx.lineTo(-15, 13);
+  ctx.moveTo(-11, 5);
+  ctx.lineTo(-20, 10);
+  ctx.moveTo(-15, -1);
+  ctx.quadraticCurveTo(-22, -7, -18, -12);
+  ctx.moveTo(-15, -1);
+  ctx.quadraticCurveTo(-4, -9, 10, -7);
+  ctx.quadraticCurveTo(16, -6, 18, -2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSingleSticker(
+  ctx: CanvasRenderingContext2D,
+  sticker: PlacedSticker,
+  anchor: { x: number; y: number; ang: number },
+  coordScale = 1,
+): void {
+  ctx.save();
+  ctx.translate(anchor.x + sticker.offsetX * coordScale, anchor.y + sticker.offsetY * coordScale);
+  ctx.rotate(anchor.ang + (sticker.rotation * Math.PI) / 180);
+  const s = sticker.size * coordScale;
+  ctx.scale(s, s);
+
+  const tint = sticker.tintHex || '#f1f5f9';
+  const drawGlitterFill = (drawShape: () => void) => {
+    ctx.save();
+    drawShape();
+    ctx.fillStyle = '#111217';
+    ctx.fill();
+    if (sticker.glitter) {
+      ctx.clip();
+      const dots: [number, number, number][] = [
+        [-28, -9, 0.8], [-19, 5, 0.65], [-10, -11, 0.9], [-4, 8, 0.7],
+        [4, -7, 0.75], [14, 7, 0.85], [22, -9, 0.7], [30, 3, 0.65],
+        [-24, 1, 0.6], [-12, 2, 0.75], [8, 1, 0.6], [26, -2, 0.8],
+        [-16, -5, 0.55], [18, -5, 0.6], [0, -2, 0.7], [-32, 6, 0.6],
+      ];
+      for (const [dx, dy, dr] of dots) {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.45)';
+        ctx.beginPath();
+        ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    drawShape();
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  };
+
+  if (sticker.designId === 'blue_edition') {
+    const chamferBar = () => {
+      ctx.beginPath();
+      ctx.moveTo(-36, -10);
+      ctx.lineTo(-26, -15);
+      ctx.lineTo(30, -15);
+      ctx.lineTo(37, -6);
+      ctx.lineTo(35, 9);
+      ctx.lineTo(25, 15);
+      ctx.lineTo(-30, 15);
+      ctx.lineTo(-37, 6);
+      ctx.closePath();
+    };
+    drawGlitterFill(chamferBar);
+
+    ctx.fillStyle = tint;
+    ctx.font = '800 5.5px Outfit, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('MXW', -30, -7);
+
+    ctx.font = '700 4.5px Outfit, sans-serif';
+    ctx.fillText('THE', -31, 0);
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = 1.05;
+    ctx.font = '900 11px Outfit, sans-serif';
+    ctx.strokeText('BLUE', -22, 6);
+    ctx.font = '700 4.8px Outfit, sans-serif';
+    ctx.fillText('EDITION', -22, 12.2);
+
+    drawChargingBullOutline(ctx, 18, 1, 0.68, tint, true);
+  } else if (sticker.designId === 'twin_bulls') {
+    const pill = () => {
+      ctx.beginPath();
+      ctx.roundRect(-36, -14, 72, 28, 9);
+    };
+    drawGlitterFill(pill);
+    drawChargingBullOutline(ctx, -16, 1, 0.65, tint, false);
+    drawChargingBullOutline(ctx, 16, 1, 0.65, tint, true);
+    ctx.fillStyle = tint;
+    ctx.font = '900 5.5px Outfit, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('MXW', 0, -6.5);
+  } else if (sticker.designId === 'ext_edition') {
+    const bar = () => {
+      ctx.beginPath();
+      ctx.moveTo(-32, -12);
+      ctx.lineTo(34, -12);
+      ctx.lineTo(29, 12);
+      ctx.lineTo(-34, 12);
+      ctx.closePath();
+    };
+    drawGlitterFill(bar);
+    ctx.fillStyle = tint;
+    ctx.font = 'italic 900 15px Outfit, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('EXT', 0, 1);
+  } else if (sticker.designId === 'guts_decal') {
+    ctx.save();
+    ctx.fillStyle = '#09090b';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 29, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = 'italic 900 15px Outfit, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#ffffff';
+    ctx.strokeText('GUTS', 0, 1);
+    ctx.fillStyle = tint === '#f1f5f9' ? '#dc2626' : tint;
+    ctx.fillText('GUTS', 0, 1);
+    ctx.restore();
+  } else if (sticker.designId === 'bat_emblem') {
+    ctx.fillStyle = '#09090b';
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 29, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(4, -12);
+    ctx.lineTo(6, -5);
+    ctx.quadraticCurveTo(15, -10, 22, -4);
+    ctx.quadraticCurveTo(16, 2, 10, 5);
+    ctx.quadraticCurveTo(5, 3, 0, 10);
+    ctx.quadraticCurveTo(-5, 3, -10, 5);
+    ctx.quadraticCurveTo(-16, 2, -22, -4);
+    ctx.quadraticCurveTo(-15, -10, -6, -5);
+    ctx.lineTo(-4, -12);
+    ctx.closePath();
+    ctx.fill();
+  } else if (sticker.designId === 'lightning_bolt') {
+    drawGlitterFill(() => {
+      ctx.beginPath();
+      ctx.roundRect(-24, -15, 48, 30, 8);
+    });
+    ctx.fillStyle = tint;
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(4, -12);
+    ctx.lineTo(-9, 1);
+    ctx.lineTo(-1, 1);
+    ctx.lineTo(-5, 12);
+    ctx.lineTo(10, -1);
+    ctx.lineTo(2, -1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (sticker.designId === 'star_crown') {
+    drawGlitterFill(() => {
+      ctx.beginPath();
+      ctx.roundRect(-24, -14, 48, 28, 8);
+    });
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.moveTo(-14, 8);
+    ctx.lineTo(-16, -6);
+    ctx.lineTo(-6, 1);
+    ctx.lineTo(0, -10);
+    ctx.lineTo(6, 1);
+    ctx.lineTo(16, -6);
+    ctx.lineTo(14, 8);
+    ctx.closePath();
+    ctx.fill();
+  } else if (sticker.designId === 'number_67') {
+    drawGlitterFill(() => {
+      ctx.beginPath();
+      ctx.roundRect(-24, -14, 48, 28, 7);
+    });
+    ctx.fillStyle = tint;
+    ctx.font = 'italic 900 18px Outfit, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('67', 0, 1);
+  }
+
+  ctx.restore();
+}
+
+function drawBikeStickers(
+  ctx: CanvasRenderingContext2D,
+  stickers: PlacedSticker[] | undefined,
+  anchors: StickerAnchorMap,
+  coordScale = 1,
+): void {
+  if (!stickers || stickers.length === 0) return;
+  for (const st of stickers) {
+    const anchor = anchors[st.zone as StickerZoneId] || anchors.shroud;
+    drawSingleSticker(ctx, st, anchor, coordScale);
+  }
 }
 
 function makeGrad(
@@ -370,6 +741,8 @@ function drawCleanMotoWheel(
     fatTire?: boolean;
     sportStar?: boolean;
     golfWheel?: boolean;
+    batCycleWheel?: boolean;
+    batmobileWheel?: boolean;
     tireHighlight?: boolean;
     caliper?: { angle: number; color: string };
   },
@@ -385,7 +758,10 @@ function drawCleanMotoWheel(
   ctx.rotate(rot);
 
   // Smooth rounded tire lugs (skipped for supermoto/sport slick, fat pit, or golf cart tires)
-  const knobCount = opts.fatTire || opts.sportStar || opts.golfWheel ? 0 : (opts.knobs ?? 30);
+  const knobCount =
+    opts.fatTire || opts.sportStar || opts.golfWheel || opts.batCycleWheel || opts.batmobileWheel
+      ? 0
+      : (opts.knobs ?? 30);
   for (let i = 0; i < knobCount; i++) {
     ctx.save();
     ctx.rotate((i / knobCount) * Math.PI * 2);
@@ -400,7 +776,105 @@ function drawCleanMotoWheel(
     ctx.restore();
   }
 
-  if (opts.golfWheel) {
+  if (opts.batmobileWheel) {
+    // Wide stealth matte-black Batmobile performance tire + turbine rim + silver bat center crest
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 34;
+    ctx.beginPath();
+    ctx.arc(0, 0, 82, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#1d1e24';
+    ctx.lineWidth = 24;
+    ctx.beginPath();
+    ctx.arc(0, 0, 82, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#111114';
+    ctx.strokeStyle = opts.rimColor;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.strokeStyle = '#27272a';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 20, Math.sin(a) * 20);
+      ctx.lineTo(Math.cos(a + 0.18) * 57, Math.sin(a + 0.18) * 57);
+      ctx.stroke();
+    }
+
+    // Crisp miniature bat emblem inside center cap
+    ctx.fillStyle = '#18181b';
+    ctx.strokeStyle = '#a1a1aa';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e4e4e7';
+    ctx.beginPath();
+    ctx.moveTo(-13, -2);
+    ctx.quadraticCurveTo(-8, -8, -3, -3);
+    ctx.lineTo(0, -8);
+    ctx.lineTo(3, -3);
+    ctx.quadraticCurveTo(8, -8, 13, -2);
+    ctx.quadraticCurveTo(7, 4, 0, 7);
+    ctx.quadraticCurveTo(-7, 4, -13, -2);
+    ctx.fill();
+  } else if (opts.batCycleWheel) {
+    // Chunky sculpted street/monster Batcycle tire with chevron tread grooves & 24K gold turbine spokes
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 38;
+    ctx.beginPath();
+    ctx.arc(0, 0, 80, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#1a1b20';
+    ctx.lineWidth = 27;
+    ctx.beginPath();
+    ctx.arc(0, 0, 80, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Sculpted chevron tread blocks around perimeter
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 3.2;
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 66, Math.sin(a) * 66);
+      ctx.lineTo(Math.cos(a + 0.14) * 95, Math.sin(a + 0.14) * 95);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#0b0b0e';
+    ctx.strokeStyle = opts.rimColor;
+    ctx.lineWidth = 8.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillStyle = opts.spokeColor;
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-3.2, 16);
+      ctx.lineTo(-9, 57);
+      ctx.lineTo(-2, 57);
+      ctx.lineTo(3.5, 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (opts.golfWheel) {
     // Wide smooth club-car rubber turf tire
     ctx.strokeStyle = '#09090b';
     ctx.lineWidth = 38;
@@ -1204,6 +1678,13 @@ function drawCornRider(
   ctx.restore();
 }
 
+interface BikeCosmeticOpts {
+  gutsSeat?: boolean;
+  seatBaseColorHex?: string;
+  seatRibColorHex?: string;
+  stickers?: PlacedSticker[];
+}
+
 function drawSlateBikeAndRider(
   ctx: CanvasRenderingContext2D,
   r: number,
@@ -1214,6 +1695,7 @@ function drawSlateBikeAndRider(
   frontComp: number,
   chiBattery = false,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / SLATE_REF.tireR;
   const OUT = '#0f172a';
@@ -1265,14 +1747,26 @@ function drawSlateBikeAndRider(
   );
   smoothPoly(ctx, [[416, 498], [452, 494], [434, 512]], '#64748b', OUT, 2, 0.25);
 
-  // Sculpted black tail & seat
-  smoothPoly(
+  // Sculpted black tail & seat (supports GUTS ribbed cover + custom seat colors)
+  drawStyledSeat(
     ctx,
     [[386, 346], [444, 348], [522, 368], [560, 372], [562, 420], [520, 438], [494, 414], [440, 392], [404, 372]],
-    makeGrad(ctx, 390, 346, 560, 438, ['#27272a', '#18181b', '#09090b']),
-    OUT,
-    3.2,
-    0.26,
+    {
+      startX: 398,
+      endX: 544,
+      topY: (x) => 346 + ((x - 386) / 174) * 26,
+      botY: (x) => 372 + ((x - 386) / 174) * 44,
+      skew: 8,
+      ribWidth: 7.5,
+    },
+    { x: 454, y: 374, angle: 0.22, scale: 0.92 },
+    {
+      defaultRamp: ['#27272a', '#18181b', '#09090b'],
+      stroke: OUT,
+      lw: 3.2,
+      roundness: 0.26,
+      ...cos,
+    },
   );
   smoothPoly(ctx, [[344, 341], [400, 346], [394, 362], [378, 352]], tipCol, OUT, 2.5, 0.28);
 
@@ -1357,6 +1851,20 @@ function drawSlateBikeAndRider(
   ctx.fill();
   ctx.stroke();
 
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 604, y: 418, ang: -0.22 },
+      front_plate: { x: 668, y: 356, ang: 0.55 },
+      rear_fender: { x: 378, y: 348, ang: 0.1 },
+      frame: { x: 562, y: 468, ang: -0.25 },
+      swingarm: { x: 404, y: 508, ang: -0.26 },
+      seat_side: { x: 486, y: 382, ang: 0.2 },
+    },
+    1.15,
+  );
+
   ctx.restore();
 
   const sp = (x: number, y: number): [number, number] => [(x - SLATE_REF.rearX) * k, (y - SLATE_REF.rearY) * k];
@@ -1374,6 +1882,7 @@ function drawVargBikeAndRider(
   frontComp: number,
   chiBattery = false,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / VARG_REF.tireR;
   const OUT = '#09090b';
@@ -1465,6 +1974,29 @@ function drawVargBikeAndRider(
   );
   drawSpecularHighlight(ctx, [[450, 332], [580, 348], [750, 356]], 0.25, 4);
 
+  if (cos?.seatBaseColorHex || cos?.gutsSeat) {
+    drawStyledSeat(
+      ctx,
+      [[540, 332], [656, 344], [790, 348], [866, 320], [858, 346], [774, 374], [648, 376], [546, 356]],
+      {
+        startX: 560,
+        endX: 790,
+        topY: (x) => 336 + ((x - 540) / 260) * 12,
+        botY: (x) => 358 + ((x - 540) / 260) * 16,
+        skew: 10,
+        ribWidth: 9.5,
+      },
+      { x: 642, y: 360, angle: 0.04, scale: 1.05 },
+      {
+        defaultRamp: ['#27272a', '#18181b', '#09090b'],
+        stroke: OUT,
+        lw: 3,
+        roundness: 0.22,
+        ...cos,
+      },
+    );
+  }
+
   if (chiBattery) {
     drawChiBatteryPack(ctx, 766, 382, 74, 146, 0.14);
   }
@@ -1499,6 +2031,20 @@ function drawVargBikeAndRider(
   smoothLimb(ctx, [[906, 282], [926, 304]], '#94a3b8', OUT, 16, 4);
   smoothLimb(ctx, [[944, 368], [962, 376]], '#94a3b8', OUT, 14, 3);
 
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 842, y: 392, ang: 0.24 },
+      front_plate: { x: 942, y: 318, ang: 0.36 },
+      rear_fender: { x: 486, y: 342, ang: 0.14 },
+      frame: { x: 814, y: 472, ang: -0.22 },
+      swingarm: { x: 604, y: 566, ang: -0.18 },
+      seat_side: { x: 696, y: 364, ang: 0.04 },
+    },
+    1.55,
+  );
+
   ctx.restore();
 
   const vp = (x: number, y: number): [number, number] => [(x - VARG_REF.rearX) * k, (y - VARG_REF.rearY) * k];
@@ -1514,6 +2060,7 @@ function drawCrfBikeAndRider(
   wheelAngle: number,
   frontComp: number,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / CRF_REF.tireR;
   const OUT = '#111114';
@@ -1673,14 +2220,26 @@ function drawCrfBikeAndRider(
   );
   drawSpecularHighlight(ctx, [[216, 260], [356, 286], [478, 336]], 0.32, 4.5);
 
-  // Sculpted CRF seat flowing up to matte-black gas tank cap
-  smoothPoly(
+  // Sculpted CRF seat flowing up to matte-black gas tank cap (with custom seat cover + GUTS support)
+  drawStyledSeat(
     ctx,
     [[248, 254], [414, 276], [564, 274], [674, 224], [748, 218], [786, 254], [676, 296], [534, 326], [356, 294]],
-    makeGrad(ctx, 250, 218, 250, 326, crfStops.slice(0, 3)),
-    RED_E,
-    4,
-    0.25,
+    {
+      startX: 300,
+      endX: 640,
+      topY: (x) => (x < 540 ? 256 + ((x - 248) / 292) * 18 : 274 - ((x - 540) / 140) * 46),
+      botY: (x) => (x < 540 ? 294 + ((x - 248) / 292) * 28 : 322 - ((x - 540) / 140) * 32),
+      skew: 12,
+      ribWidth: 11,
+    },
+    { x: 422, y: 292, angle: 0.04, scale: 1.28 },
+    {
+      defaultRamp: crfStops.slice(0, 3),
+      stroke: RED_E,
+      lw: 4,
+      roundness: 0.25,
+      ...cos,
+    },
   );
   drawSpecularHighlight(ctx, [[284, 262], [470, 282], [680, 232]], 0.25, 3.5);
   // Raised matte-black gas cap on top of tank
@@ -1784,6 +2343,20 @@ function drawCrfBikeAndRider(
   ctx.fill();
   ctx.stroke();
 
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 774, y: 334, ang: 0.24 },
+      front_plate: { x: 904, y: 274, ang: 0.22 },
+      rear_fender: { x: 382, y: 330, ang: 0.36 },
+      frame: { x: 690, y: 400, ang: -0.45 },
+      swingarm: { x: 438, y: 608, ang: -0.18 },
+      seat_side: { x: 492, y: 294, ang: 0.02 },
+    },
+    1.85,
+  );
+
   ctx.restore();
 
   const cp = (x: number, y: number): [number, number] => [(x - CRF_REF.rearX) * k, (y - CRF_REF.rearY) * k];
@@ -1800,6 +2373,7 @@ function drawSurronBikeAndRider(
   frontComp: number,
   chiBattery = false,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / SURRON_REF.tireR;
   const OUT = '#09090b';
@@ -1900,13 +2474,25 @@ function drawSurronBikeAndRider(
     3.5,
     0.22,
   );
-  smoothPoly(
+  drawStyledSeat(
     ctx,
     [[268, 214], [358, 226], [446, 244], [438, 260], [344, 244], [264, 226]],
-    makeGrad(ctx, 264, 214, 264, 260, ['#1f1f24', '#0e0e11']),
-    OUT,
-    3.2,
-    0.22,
+    {
+      startX: 274,
+      endX: 432,
+      topY: (x) => 214 + ((x - 268) / 178) * 30,
+      botY: (x) => 228 + ((x - 268) / 178) * 32,
+      skew: 8,
+      ribWidth: 7.5,
+    },
+    { x: 356, y: 238, angle: 0.16, scale: 0.92 },
+    {
+      defaultRamp: ['#1f1f24', '#0e0e11'],
+      stroke: OUT,
+      lw: 3.2,
+      roundness: 0.22,
+      ...cos,
+    },
   );
 
   // Matte-black rear seatstay strut under saddle
@@ -1982,6 +2568,20 @@ function drawSurronBikeAndRider(
   ctx.fill();
   ctx.stroke();
 
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 540, y: 280, ang: -0.18 },
+      front_plate: { x: 662, y: 164, ang: 0.45 },
+      rear_fender: { x: 256, y: 226, ang: 0.16 },
+      frame: { x: 590, y: 280, ang: -1.1 },
+      swingarm: { x: 338, y: 410, ang: -0.35 },
+      seat_side: { x: 382, y: 242, ang: 0.16 },
+    },
+    1.35,
+  );
+
   ctx.restore();
 
   const p = (x: number, y: number): [number, number] => [(x - SURRON_REF.rearX) * k, (y - SURRON_REF.rearY) * k];
@@ -1998,6 +2598,7 @@ function drawEboxPitBikeAndRider(
   frontComp: number,
   chiBattery = false,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / EBOX_REF.tireR;
   const OUT = '#09090b';
@@ -2115,23 +2716,37 @@ function drawEboxPitBikeAndRider(
     0.24,
   );
 
-  // Long sculpted matte gripper bench seat with subtle stitched ribs
-  smoothPoly(
+  // Long sculpted matte gripper bench seat with subtle stitched ribs (plus GUTS & custom color)
+  drawStyledSeat(
     ctx,
     [[196, 238], [276, 226], [384, 238], [490, 226], [552, 234], [536, 256], [364, 268], [198, 254]],
-    makeGrad(ctx, 200, 226, 200, 268, ['#282c2a', '#171918', '#0d0e0e']),
-    OUT,
-    3.6,
-    0.24,
+    {
+      startX: 218,
+      endX: 486,
+      topY: () => 228,
+      botY: () => 260,
+      skew: 9,
+      ribWidth: 9.5,
+    },
+    { x: 300, y: 248, angle: 0.04, scale: 1.0 },
+    {
+      defaultRamp: ['#282c2a', '#171918', '#0d0e0e'],
+      stroke: OUT,
+      lw: 3.6,
+      roundness: 0.24,
+      ...cos,
+    },
   );
   drawSpecularHighlight(ctx, [[218, 236], [330, 238], [516, 234]], 0.22, 2.8);
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = 2;
-  for (let sx = 240; sx <= 440; sx += 28) {
-    ctx.beginPath();
-    ctx.moveTo(sx, 234);
-    ctx.lineTo(sx - 8, 254);
-    ctx.stroke();
+  if (!cos?.gutsSeat) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 2;
+    for (let sx = 240; sx <= 440; sx += 28) {
+      ctx.beginPath();
+      ctx.moveTo(sx, 234);
+      ctx.lineTo(sx - 8, 254);
+      ctx.stroke();
+    }
   }
 
   // Lower curved tire-hugging front fender wing under lower clamp
@@ -2186,6 +2801,20 @@ function drawEboxPitBikeAndRider(
   ctx.fill();
   ctx.stroke();
 
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 484, y: 344, ang: -0.18 },
+      front_plate: { x: 642, y: 248, ang: 0.08 },
+      rear_fender: { x: 266, y: 274, ang: 0.14 },
+      frame: { x: 486, y: 256, ang: -0.22 },
+      swingarm: { x: 314, y: 424, ang: -0.1 },
+      seat_side: { x: 374, y: 250, ang: 0.02 },
+    },
+    1.28,
+  );
+
   ctx.restore();
 
   const p = (x: number, y: number): [number, number] => [(x - EBOX_REF.rearX) * k, (y - EBOX_REF.rearY) * k];
@@ -2202,6 +2831,7 @@ function drawMtbBikeAndRider(
   frontComp: number,
   chiBattery = false,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / MTB_REF.tireR;
   const OUT = '#14101a';
@@ -2235,7 +2865,26 @@ function drawMtbBikeAndRider(
   if (chiBattery) {
     drawChiBatteryPack(ctx, 326, 126, 32, 64, 0.72);
   }
-  smoothPoly(ctx, [[272, 108], [301, 111], [301, 118], [275, 116]], BLK, OUT, 1.5, 0.25);
+  drawStyledSeat(
+    ctx,
+    [[272, 108], [301, 111], [301, 118], [275, 116]],
+    {
+      startX: 274,
+      endX: 299,
+      topY: () => 108,
+      botY: () => 118,
+      skew: 2,
+      ribWidth: 2,
+    },
+    { x: 287, y: 113, angle: 0.08, scale: 0.35 },
+    {
+      defaultRamp: [BLK, BLK],
+      stroke: OUT,
+      lw: 1.5,
+      roundness: 0.25,
+      ...cos,
+    },
+  );
 
   ctx.fillStyle = BLK;
   ctx.strokeStyle = OUT;
@@ -2254,6 +2903,20 @@ function drawMtbBikeAndRider(
   ctx.fill();
   ctx.stroke();
 
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 358, y: 158, ang: -0.6 },
+      front_plate: { x: 420, y: 112, ang: 0.45 },
+      rear_fender: { x: 256, y: 185, ang: -0.4 },
+      frame: { x: 356, y: 118, ang: -0.25 },
+      swingarm: { x: 262, y: 212, ang: 0 },
+      seat_side: { x: 288, y: 113, ang: 0.08 },
+    },
+    0.58,
+  );
+
   ctx.restore();
 
   const cp = (x: number, y: number): [number, number] => [(x - MTB_REF.rearX) * k, (y - MTB_REF.rearY) * k];
@@ -2271,6 +2934,7 @@ function drawCornBikeAndRider(
   frontComp: number,
   chiBattery = false,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / CORN_REF.tireR;
   const WB = CORN_REF.wb;
@@ -2334,12 +2998,50 @@ function drawCornBikeAndRider(
     drawChiBatteryPack(ctx, 58, -88, 28, 48, 0.12);
   }
 
+  if (cos?.gutsSeat || cos?.seatBaseColorHex) {
+    drawStyledSeat(
+      ctx,
+      [[24, -84], [78, -94], [86, -82], [28, -72]],
+      {
+        startX: 28,
+        endX: 78,
+        topY: () => -94,
+        botY: () => -72,
+        skew: 3,
+        ribWidth: 3.5,
+      },
+      { x: 52, y: -82, angle: -0.15, scale: 0.42 },
+      {
+        defaultRamp: ['#27272a', '#111114'],
+        stroke: '#09090b',
+        lw: 1.6,
+        roundness: 0.25,
+        ...cos,
+      },
+    );
+  }
+
   ctx.fillStyle = '#14226b';
   ctx.font = '800 8px Outfit, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('BRIAN RIPPER', 143, -74);
   ctx.fillText('3000', 143, -64);
+
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 118, y: -64, ang: -0.1 },
+      front_plate: { x: 158, y: -74, ang: 0.2 },
+      rear_fender: { x: 12, y: -56, ang: -0.25 },
+      frame: { x: 84, y: -54, ang: -0.12 },
+      swingarm: { x: 42, y: -44, ang: -0.05 },
+      seat_side: { x: 54, y: -82, ang: -0.15 },
+    },
+    0.45,
+  );
+
   ctx.restore();
 
   if (normalRider) {
@@ -2358,6 +3060,7 @@ function drawKawiBikeAndRider(
   wheelAngle: number,
   frontComp: number,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / KAWI_REF.tireR;
   const OUT = '#0b0c10';
@@ -2566,14 +3269,26 @@ function drawKawiBikeAndRider(
   smoothPoly(ctx, [[192, 250], [234, 284], [224, 294], [188, 258]], '#ef4444', OUT, 2.4, 0.12);
   drawSpecularHighlight(ctx, [[208, 252], [286, 282], [358, 322]], 0.5, 3.2);
 
-  // Deeply scooped sportbike black leather rider saddle
-  smoothPoly(
+  // Deeply scooped sportbike black leather rider saddle (supports GUTS cover + custom color)
+  drawStyledSeat(
     ctx,
     [[334, 308], [412, 324], [486, 324], [496, 348], [406, 354], [336, 336]],
-    makeGrad(ctx, 334, 308, 496, 354, ['#27272a', '#111114']),
-    OUT,
-    3.4,
-    0.22,
+    {
+      startX: 344,
+      endX: 480,
+      topY: (x) => (x < 412 ? 308 + ((x - 334) / 78) * 16 : 324),
+      botY: (x) => 338 + ((x - 334) / 152) * 16,
+      skew: 8,
+      ribWidth: 7.5,
+    },
+    { x: 408, y: 338, angle: 0.08, scale: 0.96 },
+    {
+      defaultRamp: ['#27272a', '#111114'],
+      stroke: OUT,
+      lw: 3.4,
+      roundness: 0.22,
+      ...cos,
+    },
   );
 
   // Muscular Ninja H2R mirror-chrome & obsidian sculpted fuel tank
@@ -2717,6 +3432,20 @@ function drawKawiBikeAndRider(
   ctx.fill();
   ctx.stroke();
 
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 804, y: 396, ang: -0.18 },
+      front_plate: { x: 890, y: 334, ang: 0.24 },
+      rear_fender: { x: 304, y: 302, ang: 0.45 },
+      frame: { x: 604, y: 294, ang: 0.16 },
+      swingarm: { x: 382, y: 530, ang: -0.14 },
+      seat_side: { x: 422, y: 338, ang: 0.04 },
+    },
+    1.52,
+  );
+
   ctx.restore();
 
   const p = (x: number, y: number): [number, number] => [(x - KAWI_REF.rearX) * k, (y - KAWI_REF.rearY) * k];
@@ -2734,6 +3463,7 @@ function drawGolfCartAndRider(
   frontComp = 0,
   chiBattery = false,
   customColorHex?: string,
+  cos?: BikeCosmeticOpts,
 ): void {
   const k = r / GOLF_REF.tireR;
   const fDrop = frontComp / k;
@@ -2742,7 +3472,7 @@ function drawGolfCartAndRider(
   const creamShade = customColorHex
     ? [customColorHex, shadeHex(customColorHex, -22), shadeHex(customColorHex, -46)]
     : ['#dad7cf', '#c4bfb4', '#a8a296'];
-  const seatLeather = ['#f2f0ec', '#e4e1d9', '#cbc6bc'];
+  const seatLeather = cos?.seatBaseColorHex ? makeColorRamp(cos.seatBaseColorHex) : ['#f2f0ec', '#e4e1d9', '#cbc6bc'];
   const charcoalTrim = ['#3f4047', '#27272d', '#16161a'];
   const darkSteel = ['#52525b', '#2e2f36', '#18181b'];
 
@@ -2848,16 +3578,28 @@ function drawGolfCartAndRider(
       3.2,
       0.18,
     );
-    // Plush cream seat cushion
-    smoothPoly(
+    // Plush seat cushion (supports GUTS cover + custom color)
+    drawStyledSeat(
       ctx,
       [[342, 420], [452, 424], [472, 444], [456, 458], [344, 446]],
-      makeGrad(ctx, 342, 420, 472, 458, seatLeather),
-      OUT,
-      3.2,
-      0.26,
+      {
+        startX: 354,
+        endX: 454,
+        topY: () => 420,
+        botY: () => 456,
+        skew: 6,
+        ribWidth: 6.5,
+      },
+      { x: 404, y: 440, angle: 0.04, scale: 0.85 },
+      {
+        defaultRamp: seatLeather,
+        stroke: OUT,
+        lw: 3.2,
+        roundness: 0.26,
+        ...cos,
+      },
     );
-    // Plush cream contoured backrest cushion
+    // Plush contoured backrest cushion
     smoothPoly(
       ctx,
       [[312, 292], [348, 286], [388, 376], [398, 424], [354, 428], [324, 356]],
@@ -2989,6 +3731,474 @@ function drawGolfCartAndRider(
   );
   drawSpecularHighlight(ctx, [[362, 402], [410, 410], [446, 434]], 0.25, 2.2);
 
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 252, y: 444, ang: 0 },
+      front_plate: { x: 702, y: 432, ang: 0.28 },
+      rear_fender: { x: 196, y: 428, ang: 0 },
+      frame: { x: 422, y: 118, ang: 0 },
+      swingarm: { x: 526, y: 526, ang: 0 },
+      seat_side: { x: 356, y: 360, ang: 0.22 },
+    },
+    1.15,
+  );
+
+  ctx.restore();
+}
+
+// Smooth detailed Batcycle modeled on the matte-black & 24K gold Batcycle with twin bat-ear cowl and oval Bat crest
+function drawBatBikeAndRider(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  frontRot: number,
+  colors: BikeColors | undefined,
+  pose: RiderPose,
+  helmetIndex: number,
+  wheelAngle: number,
+  frontComp: number,
+  chiBattery = false,
+  customColorHex?: string,
+  cos?: BikeCosmeticOpts,
+): void {
+  const k = r / BAT_BIKE_REF.tireR;
+  const OUT = '#050507';
+  const fDrop = frontComp * 1.4;
+  const goldAccent = customColorHex || colors?.accent || '#eab308';
+  const carbonStops = customColorHex
+    ? makeColorRamp(shadeHex(customColorHex, -65))
+    : ['#363842', '#1d1e24', '#0b0c0f'];
+  const armorDark = ['#272830', '#16171c', '#09090c'];
+
+  ctx.save();
+  ctx.scale(k, k);
+  ctx.translate(-BAT_BIKE_REF.rearX, -BAT_BIKE_REF.rearY);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Chunky Batcycle front wheel w/ 24K gold turbine spokes & gold drilled disc rotor
+  drawCleanMotoWheel(ctx, BAT_BIKE_REF.frontX, BAT_BIKE_REF.rearY - fDrop, BAT_BIKE_REF.tireR, frontRot, {
+    rimColor: goldAccent,
+    hubColor: goldAccent,
+    spokeColor: shadeHex(goldAccent, 18),
+    rotorRadius: 68,
+    batCycleWheel: true,
+    caliper: { angle: 2.35, color: '#52525b' },
+  });
+
+  // Heavy matte-black sculpted belly pan & turbine block
+  smoothPoly(
+    ctx,
+    [[480, 520], [520, 566], [678, 568], [730, 496], [684, 396], [516, 404]],
+    makeGrad(ctx, 480, 396, 730, 568, ['#2d2e36', '#18191e', '#09090b']),
+    OUT,
+    3.8,
+    0.2,
+  );
+  // Subtle gold trim vent accent along lower belly cowling
+  smoothLimb(ctx, [[542, 542], [656, 540]], goldAccent, OUT, 7, 2);
+
+  // Sculpted twin black exhaust headers wrapping cleanly back into dual short cannon pipes
+  ctx.strokeStyle = OUT;
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.moveTo(648, 434);
+  ctx.bezierCurveTo(632, 488, 544, 526, 466, 498);
+  ctx.lineTo(418, 468);
+  ctx.stroke();
+  ctx.strokeStyle = makeGrad(ctx, 418, 434, 648, 526, ['#52525b', '#27272a', '#111114']);
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(648, 434);
+  ctx.bezierCurveTo(632, 488, 544, 526, 466, 498);
+  ctx.lineTo(418, 468);
+  ctx.stroke();
+
+  // Heavy armored single-sided rear swingarm & gold rear trim fin
+  smoothPoly(
+    ctx,
+    [[254, 496], [434, 444], [484, 462], [472, 514], [286, 544]],
+    makeGrad(ctx, 254, 444, 484, 544, armorDark),
+    OUT,
+    3.8,
+    0.22,
+  );
+  smoothLimb(ctx, [[304, 522], [430, 490]], goldAccent, OUT, 6, 1.8);
+
+  // Muscular carbon tail hump & armored rear fender hugging upper rear tire
+  smoothPoly(
+    ctx,
+    [[208, 356], [288, 326], [374, 342], [432, 376], [362, 416], [244, 388]],
+    makeGrad(ctx, 208, 326, 432, 416, carbonStops),
+    OUT,
+    3.8,
+    0.26,
+  );
+  smoothLimb(ctx, [[236, 372], [320, 348]], goldAccent, null, 4.5, 0);
+
+  // Deeply bucketed Batcycle saddle (supports GUTS cover + custom colors)
+  drawStyledSeat(
+    ctx,
+    [[346, 336], [420, 352], [496, 346], [516, 384], [424, 396], [344, 368]],
+    {
+      startX: 356,
+      endX: 492,
+      topY: (x) => (x < 420 ? 336 + ((x - 346) / 74) * 16 : 350),
+      botY: (x) => 368 + ((x - 346) / 150) * 24,
+      skew: 9,
+      ribWidth: 8,
+    },
+    { x: 422, y: 372, angle: 0.06, scale: 0.96 },
+    {
+      defaultRamp: ['#27272a', '#141418', '#09090b'],
+      stroke: OUT,
+      lw: 3.4,
+      roundness: 0.24,
+      ...cos,
+    },
+  );
+
+  // Aggressive sculpted matte-black Bat-Armor tank & flared side shroud + bright yellow/gold oval Bat crest
+  smoothPoly(
+    ctx,
+    [[486, 338], [546, 266], [658, 252], [756, 286], [734, 372], [652, 434], [552, 412], [500, 372]],
+    makeGrad(ctx, 486, 252, 756, 434, carbonStops),
+    OUT,
+    4,
+    0.22,
+  );
+  // Diagonal tactical vent louvers along shroud flank
+  ctx.strokeStyle = '#3f3f46';
+  ctx.lineWidth = 3.2;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(644 + i * 11, 294);
+    ctx.lineTo(632 + i * 11, 346);
+    ctx.stroke();
+  }
+  drawSpecularHighlight(ctx, [[542, 276], [628, 266], [712, 286]], 0.35, 3);
+
+  // Optional ChiBattery power core on tank flank
+  if (chiBattery) {
+    drawChiBatteryPack(ctx, 514, 314, 70, 114, 0.1);
+  } else {
+    // Iconic gold/yellow Bat Emblem Badge centered on armored tank shroud
+    ctx.save();
+    ctx.translate(612, 344);
+    ctx.rotate(0.08);
+    ctx.fillStyle = goldAccent;
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 44, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(6, -21);
+    ctx.lineTo(10, -8);
+    ctx.quadraticCurveTo(24, -17, 36, -5);
+    ctx.quadraticCurveTo(26, 4, 15, 9);
+    ctx.quadraticCurveTo(7, 5, 0, 18);
+    ctx.quadraticCurveTo(-7, 5, -15, 9);
+    ctx.quadraticCurveTo(-26, 4, -36, -5);
+    ctx.quadraticCurveTo(-24, -17, -10, -8);
+    ctx.lineTo(-6, -21);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Twin pointed Bat-Ear cowl blades rising cleanly above the nose fairing (signature silhouette from photo!)
+  smoothPoly(
+    ctx,
+    [[688, 250], [716, 148], [744, 198], [732, 254]],
+    makeGrad(ctx, 688, 148, 744, 254, ['#27272a', '#111114']),
+    OUT,
+    3.2,
+    0.16,
+  );
+  smoothPoly(
+    ctx,
+    [[744, 254], [790, 142], [810, 212], [790, 266]],
+    makeGrad(ctx, 744, 142, 810, 266, ['#3f3f46', '#18181b']),
+    OUT,
+    3.4,
+    0.16,
+  );
+
+  // Heavy USD matte-black front fork tubes & front fender cowl
+  cylinderTube(ctx, [750, 272], [818, 410 - fDrop * 0.5], 28, ['#3f3f46', '#18181b', '#09090b'], OUT, 4);
+  cylinderTube(ctx, [818, 410 - fDrop * 0.5], [860, BAT_BIKE_REF.rearY - fDrop], 22, ['#52525b', '#27272a'], OUT, 3.5);
+  // Angular headlight cowl
+  smoothPoly(
+    ctx,
+    [[724, 248], [826, 264], [872, 314], [794, 338], [734, 304]],
+    makeGrad(ctx, 724, 248, 872, 338, armorDark),
+    OUT,
+    3.6,
+    0.18,
+  );
+  // Razor white LED slit eye inside cowl
+  smoothPoly(ctx, [[824, 286], [858, 296], [846, 304], [816, 294]], '#f8fafc', OUT, 1.8, 0.15);
+
+  // Swept-back clip-on Batcycle bars & grip
+  smoothLimb(ctx, [[724, 266], [674, 268]], '#27272a', OUT, 13, 3.2);
+  ctx.fillStyle = '#09090b';
+  ctx.strokeStyle = OUT;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(668, 268, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 612, y: 344, ang: 0.08 },
+      front_plate: { x: 786, y: 288, ang: 0.34 },
+      rear_fender: { x: 298, y: 364, ang: -0.22 },
+      frame: { x: 586, y: 494, ang: -0.05 },
+      swingarm: { x: 374, y: 492, ang: -0.22 },
+      seat_side: { x: 432, y: 372, ang: 0.04 },
+    },
+    1.42,
+  );
+
+  ctx.restore();
+
+  const bp = (x: number, y: number): [number, number] => [(x - BAT_BIKE_REF.rearX) * k, (y - BAT_BIKE_REF.rearY) * k];
+  drawBlackRider(ctx, bp(414, 344), bp(498, 496), bp(668, 268), 0.42, pose, helmetIndex, wheelAngle, r);
+}
+
+// Smooth detailed 1989 Turbine Batmobile with nose jet cone, wraparound smoked windshield, silver turbine pipes & bat-wing tail fins
+function drawBatmobileAndRider(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  frontRot: number,
+  colors: BikeColors | undefined,
+  pose: RiderPose,
+  helmetIndex: number,
+  wheelAngle: number,
+  frontComp: number,
+  chiBattery = false,
+  customColorHex?: string,
+  cos?: BikeCosmeticOpts,
+): void {
+  const k = r / BATMOBILE_REF.tireR;
+  const OUT = '#050507';
+  const fDrop = frontComp * 1.1;
+  const trimAccent = customColorHex || colors?.accent;
+  const gunmetalRamp = customColorHex
+    ? makeColorRamp(shadeHex(customColorHex, -52))
+    : ['#4b4d58', '#292a32', '#121318'];
+  const darkStealth = ['#2b2c34', '#18191e', '#09090c'];
+
+  const drawHull = () => {
+    ctx.save();
+    ctx.scale(k, k);
+    ctx.translate(-BATMOBILE_REF.rearX, -BATMOBILE_REF.rearY);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Front turbine Batmobile wheel w/ bat center cap
+    drawCleanMotoWheel(ctx, BATMOBILE_REF.frontX, BATMOBILE_REF.rearY - fDrop, BATMOBILE_REF.tireR, frontRot, {
+      rimColor: trimAccent || '#52525b',
+      hubColor: '#27272a',
+      spokeColor: '#71717a',
+      hideRotor: true,
+      batmobileWheel: true,
+    });
+
+    // Long sculpted satin-gunmetal 1989 Batmobile monocoque fuselage (wheel arches clear both tires cleanly)
+    ctx.beginPath();
+    ctx.moveTo(156, 540);
+    ctx.arc(BATMOBILE_REF.rearX, BATMOBILE_REF.rearY, 122, Math.PI, 0, false);
+    ctx.lineTo(800, 540);
+    ctx.arc(BATMOBILE_REF.frontX, BATMOBILE_REF.rearY, 122, Math.PI, 0, false);
+    ctx.lineTo(1086, 540);
+    ctx.quadraticCurveTo(1118, 494, 1084, 444);
+    ctx.quadraticCurveTo(1006, 396, 886, 386);
+    ctx.lineTo(758, 382);
+    ctx.quadraticCurveTo(646, 376, 588, 336);
+    ctx.quadraticCurveTo(494, 294, 408, 304);
+    ctx.quadraticCurveTo(366, 338, 326, 358);
+    ctx.lineTo(148, 396);
+    ctx.lineTo(132, 488);
+    ctx.closePath();
+    ctx.fillStyle = makeGrad(ctx, 180, 304, 1060, 540, gunmetalRamp);
+    ctx.fill();
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Specular satin highlight running full length of long hood and rear quarter fender
+    drawSpecularHighlight(ctx, [[340, 376], [760, 392], [1052, 434]], 0.38, 4);
+
+    // Jutting central Jet Turbine Nose Cone protruding between front split fenders
+    smoothPoly(
+      ctx,
+      [[1042, 444], [1124, 466], [1142, 486], [1120, 508], [1038, 514]],
+      makeGrad(ctx, 1038, 444, 1142, 514, ['#52525b', '#1c1d22', '#09090b']),
+      OUT,
+      3.5,
+      0.24,
+    );
+    ctx.fillStyle = '#09090b';
+    ctx.strokeStyle = '#71717a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(1062, 480, 20, 32, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Red corner intake marker slit at nose tip
+    smoothPoly(ctx, [[1056, 514], [1096, 514], [1090, 526], [1052, 526]], '#b91c1c', OUT, 2, 0.16);
+
+    // Flared rocker sill + wheel-arch lip flares in matte obsidian
+    smoothPoly(
+      ctx,
+      [[388, 534], [798, 534], [798, 558], [388, 558]],
+      makeGrad(ctx, 388, 534, 798, 558, darkStealth),
+      OUT,
+      3.2,
+      0.16,
+    );
+    if (trimAccent) {
+      smoothLimb(ctx, [[400, 546], [786, 546]], trimAccent, null, 4, 0);
+    }
+
+    // Intricate brushed chrome/silver Side Turbine Manifold Pipes & circular side jet intake (signature detail from photo!)
+    smoothPoly(
+      ctx,
+      [[618, 466], [734, 442], [744, 468], [628, 496]],
+      makeGrad(ctx, 618, 442, 744, 496, ['#f4f4f5', '#a1a1aa', '#52525b']),
+      OUT,
+      2.6,
+      0.14,
+    );
+    smoothLimb(ctx, [[626, 488], [728, 464]], '#e4e4e7', OUT, 7, 2);
+    smoothLimb(ctx, [[642, 502], [734, 476]], '#94a3b8', OUT, 6, 2);
+    // Circular jet side-intake duct behind front cockpit
+    ctx.fillStyle = '#09090b';
+    ctx.strokeStyle = '#3f3f46';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(544, 452, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Vertical cooling gill louvers ahead of rear wheel arch
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 3.2;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(416 + i * 16, 444);
+      ctx.lineTo(410 + i * 16, 508);
+      ctx.stroke();
+    }
+
+    // Iconic scalloped Bat-Wing Tail Fins curving backward over rear quarter panel
+    smoothPoly(
+      ctx,
+      [[272, 378], [218, 304], [134, 288], [164, 330], [140, 358], [168, 392], [148, 424], [254, 412]],
+      makeGrad(ctx, 134, 288, 272, 424, ['#3b3c46', '#1c1d24', '#09090b']),
+      OUT,
+      3.6,
+      0.14,
+    );
+    if (trimAccent) {
+      smoothLimb(ctx, [[222, 314], [146, 298]], trimAccent, null, 4, 0);
+    }
+
+    // Sliding Batmobile cockpit cowl + smoked wraparound windshield
+    smoothPoly(
+      ctx,
+      [[396, 306], [476, 294], [556, 314], [612, 356], [568, 374], [432, 368]],
+      makeGrad(ctx, 396, 294, 612, 374, darkStealth),
+      OUT,
+      3.6,
+      0.24,
+    );
+    smoothPoly(
+      ctx,
+      [[540, 326], [608, 354], [574, 370], [520, 358]],
+      makeGrad(ctx, 520, 326, 608, 370, ['rgba(226,232,240,0.68)', 'rgba(100,116,139,0.55)', 'rgba(15,23,42,0.88)']),
+      OUT,
+      2.6,
+      0.16,
+    );
+
+    // Optional ChiBattery power core mounted beside cockpit turbine bay
+    if (chiBattery) {
+      drawChiBatteryPack(ctx, 646, 394, 64, 96, 0.06);
+    }
+
+    // Batmobile cockpit seat cushion (supports GUTS cover + custom color)
+    drawStyledSeat(
+      ctx,
+      [[428, 384], [524, 390], [534, 418], [426, 416]],
+      {
+        startX: 436,
+        endX: 520,
+        topY: () => 384,
+        botY: () => 418,
+        skew: 7,
+        ribWidth: 7,
+      },
+      { x: 478, y: 402, angle: 0.02, scale: 0.88 },
+      {
+        defaultRamp: ['#27272a', '#141418'],
+        stroke: OUT,
+        lw: 3,
+        roundness: 0.24,
+        ...cos,
+      },
+    );
+
+    ctx.restore();
+  };
+
+  drawHull();
+
+  // Batman rider seated low in cockpit gripping steering yoke
+  const mp = (x: number, y: number): [number, number] => [(x - BATMOBILE_REF.rearX) * k, (y - BATMOBILE_REF.rearY) * k];
+  drawBlackRider(ctx, mp(468, 394), mp(616, 488), mp(568, 344), 0.18, pose, helmetIndex, wheelAngle, r);
+
+  // Foreground cockpit canopy rim & stickers rendered cleanly on outer shell
+  ctx.save();
+  ctx.scale(k, k);
+  ctx.translate(-BATMOBILE_REF.rearX, -BATMOBILE_REF.rearY);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  smoothPoly(
+    ctx,
+    [[416, 368], [556, 374], [612, 392], [588, 414], [420, 404]],
+    makeGrad(ctx, 416, 368, 612, 414, ['#2e303a', '#16171c']),
+    OUT,
+    3,
+    0.2,
+  );
+
+  drawBikeStickers(
+    ctx,
+    cos?.stickers,
+    {
+      shroud: { x: 830, y: 434, ang: 0.04 },
+      front_plate: { x: 966, y: 438, ang: 0.16 },
+      rear_fender: { x: 194, y: 368, ang: -0.18 },
+      frame: { x: 694, y: 416, ang: 0 },
+      swingarm: { x: 470, y: 504, ang: 0 },
+      seat_side: { x: 492, y: 392, ang: 0 },
+    },
+    1.35,
+  );
+
   ctx.restore();
 }
 
@@ -3050,6 +4260,24 @@ export function drawRearWheelForBike(
       hideRotor: true,
       golfWheel: true,
     });
+  } else if (bike.styleType === 'bat_bike') {
+    const g = bike.colors?.accent || '#eab308';
+    drawCleanMotoWheel(ctx, 0, 0, r, rot, {
+      rimColor: g,
+      hubColor: g,
+      spokeColor: shadeHex(g, 18),
+      rotorRadius: 56,
+      batCycleWheel: true,
+      caliper: { angle: 1.7, color: '#52525b' },
+    });
+  } else if (bike.styleType === 'batmobile') {
+    drawCleanMotoWheel(ctx, 0, 0, r, rot, {
+      rimColor: bike.colors?.accent || '#52525b',
+      hubColor: '#27272a',
+      spokeColor: '#71717a',
+      hideRotor: true,
+      batmobileWheel: true,
+    });
   } else if (bike.styleType === 'dirtbike') {
     drawCleanMotoWheel(ctx, 0, 0, r, rot, {
       rimColor: '#9ca3af',
@@ -3092,11 +4320,21 @@ export function renderBikeAndRider(params: RenderBikeParams): void {
     suspension,
     chiBattery,
     customColorHex,
+    gutsSeat,
+    seatBaseColorHex,
+    seatRibColorHex,
+    stickers,
   } = params;
   const r = bike.wheelRadius;
   const rearComp = suspension ? suspension.rearComp : 0;
   const frontComp = suspension ? suspension.frontComp : 0;
   const showChi = !!chiBattery && supportsChiBattery(bike);
+  const cos: BikeCosmeticOpts = {
+    gutsSeat,
+    seatBaseColorHex,
+    seatRibColorHex,
+    stickers,
+  };
 
   drawRearWheelForBike(ctx, bike, rearWheelRot);
 
@@ -3106,11 +4344,23 @@ export function renderBikeAndRider(params: RenderBikeParams): void {
 
   const fRot = frontWheelRot - wheelAngle;
   if (bike.styleType === 'slate_ebike') {
-    drawSlateBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
+    drawSlateBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex, cos);
   } else if (bike.styleType === 'corn_ebike') {
-    drawCornBikeAndRider(ctx, r, fRot, pose, helmetIndex, normalRider, wheelAngle, frontComp, showChi, customColorHex);
+    drawCornBikeAndRider(
+      ctx,
+      r,
+      fRot,
+      pose,
+      helmetIndex,
+      normalRider,
+      wheelAngle,
+      frontComp,
+      showChi,
+      customColorHex,
+      cos,
+    );
   } else if (bike.styleType === 'mtb_300') {
-    drawMtbBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
+    drawMtbBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex, cos);
   } else if (bike.styleType === 'stark_varg') {
     drawVargBikeAndRider(
       ctx,
@@ -3123,17 +4373,46 @@ export function renderBikeAndRider(params: RenderBikeParams): void {
       frontComp,
       showChi,
       customColorHex,
+      cos,
     );
   } else if (bike.styleType === 'surron') {
-    drawSurronBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
+    drawSurronBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex, cos);
   } else if (bike.styleType === 'ebox_pit') {
-    drawEboxPitBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
+    drawEboxPitBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex, cos);
   } else if (bike.styleType === 'kawasaki') {
-    drawKawiBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, customColorHex);
+    drawKawiBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, customColorHex, cos);
   } else if (bike.styleType === 'golf_cart') {
-    drawGolfCartAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex);
+    drawGolfCartAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, showChi, customColorHex, cos);
+  } else if (bike.styleType === 'bat_bike') {
+    drawBatBikeAndRider(
+      ctx,
+      r,
+      fRot,
+      bike.colors,
+      pose,
+      helmetIndex,
+      wheelAngle,
+      frontComp,
+      showChi,
+      customColorHex,
+      cos,
+    );
+  } else if (bike.styleType === 'batmobile') {
+    drawBatmobileAndRider(
+      ctx,
+      r,
+      fRot,
+      bike.colors,
+      pose,
+      helmetIndex,
+      wheelAngle,
+      frontComp,
+      showChi,
+      customColorHex,
+      cos,
+    );
   } else {
-    drawCrfBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, customColorHex);
+    drawCrfBikeAndRider(ctx, r, fRot, pose, helmetIndex, wheelAngle, frontComp, customColorHex, cos);
   }
 
   ctx.restore();
@@ -3157,7 +4436,11 @@ export function getBikeTailTip(bike: BikeSpec, angle: number): { x: number; y: n
                   ? { px: 190 - KAWI_REF.rearX, py: 248 - KAWI_REF.rearY, k: bike.wheelRadius / KAWI_REF.tireR }
                   : bike.styleType === 'golf_cart'
                     ? { px: 158 - GOLF_REF.rearX, py: 540 - GOLF_REF.rearY, k: bike.wheelRadius / GOLF_REF.tireR }
-                    : { px: 342 - SLATE_REF.rearX, py: 340 - SLATE_REF.rearY, k: bike.wheelRadius / SLATE_REF.tireR };
+                    : bike.styleType === 'bat_bike'
+                      ? { px: 208 - BAT_BIKE_REF.rearX, py: 356 - BAT_BIKE_REF.rearY, k: bike.wheelRadius / BAT_BIKE_REF.tireR }
+                      : bike.styleType === 'batmobile'
+                        ? { px: 134 - BATMOBILE_REF.rearX, py: 358 - BATMOBILE_REF.rearY, k: bike.wheelRadius / BATMOBILE_REF.tireR }
+                        : { px: 342 - SLATE_REF.rearX, py: 340 - SLATE_REF.rearY, k: bike.wheelRadius / SLATE_REF.tireR };
   const px = ref.px * ref.k;
   const py = ref.py * ref.k;
   return {

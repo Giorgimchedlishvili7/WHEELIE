@@ -219,16 +219,16 @@ export function ModMenuModal(props: ModMenuModalProps) {
               </div>
             </div>
 
-            {/* Secret Snow Village Map */}
+            {/* Winter Snow Village Map Quick-Switch */}
             <div className="rounded-xl bg-stone-950 border border-sky-400/50 p-3.5 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5 text-sm font-black text-sky-300">
                     <Snowflake className="w-4 h-4" />
-                    <span>Secret Map: Snow Village</span>
+                    <span>Winter Map: Snow Village</span>
                   </div>
                   <p className="text-xs text-stone-400 mt-0.5 leading-snug">
-                    Winter road covered in snow on the ground lined with festive decorated houses and twinkling lights.
+                    Public winter village road covered in snow on the ground lined with festive decorated houses and twinkling lights.
                   </p>
                 </div>
               </div>
@@ -247,10 +247,8 @@ export function ModMenuModal(props: ModMenuModalProps) {
                     <Check className="w-4 h-4" />
                     Snow Village Active
                   </>
-                ) : shop.secretSnowMap ? (
-                  'Switch to Snow Village Map'
                 ) : (
-                  'Unlock & Play Snow Village'
+                  'Switch to Snow Village Map'
                 )}
               </button>
             </div>

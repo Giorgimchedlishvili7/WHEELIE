@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
 import { Globe, LogIn, MapPin, Palette, Pause, Shield, ShoppingBag, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CodesListModal } from './components/CodesListModal';
 import { CustomizeModal } from './components/CustomizeModal';
 import { LeaderboardModal, type LeaderboardFilter } from './components/LeaderboardModal';
 import { ModMenuModal } from './components/ModMenuModal';
@@ -51,6 +52,7 @@ import {
   computeDisplayMph,
   courseHeightAt,
   getEffectiveSpeedLimits,
+  getUnlockedTimedMilestones,
   stepSuspensionSpring,
   stepWheelieKinematics,
   supportsChiBattery,
@@ -75,6 +77,7 @@ import type {
   MapName,
   MapTheme,
   Particle,
+  PlacedSticker,
   RemotePlayerPacket,
   RiderPose,
   ShopState,
@@ -113,16 +116,27 @@ function createInitialStunt(origin: number): StuntState {
 function loadShopState(): ShopState {
   try {
     const sv = JSON.parse(localStorage.getItem(STORAGE_SAVE_KEY) || '{}');
+    const parseStringRecord = (obj: unknown): Record<string, string> => {
+      const out: Record<string, string> = {};
+      if (obj && typeof obj === 'object') {
+        for (const [k, v] of Object.entries(obj)) {
+          if (typeof v === 'string') out[k] = v;
+        }
+      }
+      return out;
+    };
     const colorsOwned: Record<string, string[]> = {};
     if (sv.colorsOwned && typeof sv.colorsOwned === 'object') {
       for (const [k, v] of Object.entries(sv.colorsOwned)) {
         if (Array.isArray(v)) colorsOwned[k] = v.filter((x): x is string => typeof x === 'string');
       }
     }
-    const colorEquipped: Record<string, string> = {};
-    if (sv.colorEquipped && typeof sv.colorEquipped === 'object') {
-      for (const [k, v] of Object.entries(sv.colorEquipped)) {
-        if (typeof v === 'string') colorEquipped[k] = v;
+    const stickers: Record<string, PlacedSticker[]> = {};
+    if (sv.stickers && typeof sv.stickers === 'object') {
+      for (const [k, v] of Object.entries(sv.stickers)) {
+        if (Array.isArray(v)) {
+          stickers[k] = v.filter((st): st is PlacedSticker => !!st && typeof st === 'object' && typeof (st as { uid?: unknown }).uid === 'string');
+        }
       }
     }
     return {
@@ -138,7 +152,13 @@ function loadShopState(): ShopState {
       chiBatteryOwned: Array.isArray(sv.chiBatteryOwned) ? sv.chiBatteryOwned : [],
       chiBatteryEquipped: Array.isArray(sv.chiBatteryEquipped) ? sv.chiBatteryEquipped : [],
       colorsOwned,
-      colorEquipped,
+      colorEquipped: parseStringRecord(sv.colorEquipped),
+      playSeconds: Math.max(0, Number(sv.playSeconds) || 0),
+      timedUnlocked: Array.isArray(sv.timedUnlocked) ? sv.timedUnlocked.filter((x: unknown): x is string => typeof x === 'string') : [],
+      gutsSeatEquipped: Array.isArray(sv.gutsSeatEquipped) ? sv.gutsSeatEquipped.filter((x: unknown): x is string => typeof x === 'string') : [],
+      seatBaseColor: parseStringRecord(sv.seatBaseColor),
+      seatRibColor: parseStringRecord(sv.seatRibColor),
+      stickers,
     };
   } catch {
     return {
@@ -155,6 +175,12 @@ function loadShopState(): ShopState {
       chiBatteryEquipped: [],
       colorsOwned: {},
       colorEquipped: {},
+      playSeconds: 0,
+      timedUnlocked: [],
+      gutsSeatEquipped: [],
+      seatBaseColor: {},
+      seatRibColor: {},
+      stickers: {},
     };
   }
 }
@@ -169,13 +195,20 @@ export default function App() {
   const statusToastRef = useRef<HTMLDivElement>(null);
   const btnShopRef = useRef<HTMLSpanElement>(null);
 
-  // Initial saved shop + secret bikes
+  // Initial saved shop + secret + timed bikes
   const initialShop = useMemo(() => loadShopState(), []);
-  const [bikes, setBikes] = useState<BikeSpec[]>(() => [
-    ...BIKES,
-    ...(initialShop.secret ? [SECRET_MTB_BIKE] : []),
-    ...(initialShop.golf ? [SECRET_GOLF_CART] : []),
-  ]);
+  const initialTimed = useMemo(() => getUnlockedTimedMilestones(initialShop.playSeconds), [initialShop.playSeconds]);
+  const [bikes, setBikes] = useState<BikeSpec[]>(() => {
+    const base: BikeSpec[] = [
+      ...BIKES,
+      ...(initialShop.secret ? [SECRET_MTB_BIKE] : []),
+      ...(initialShop.golf ? [SECRET_GOLF_CART] : []),
+    ];
+    for (const m of initialTimed) {
+      if (!base.some((b) => b.id === m.bike.id)) base.push(m.bike);
+    }
+    return base;
+  });
   const bikesRef = useRef<BikeSpec[]>(bikes);
   bikesRef.current = bikes;
 
@@ -196,12 +229,8 @@ export default function App() {
     mapName: MapName;
   } | null>(null);
 
-  const [secretSnowUnlocked, setSecretSnowUnlocked] = useState<boolean>(() => !!initialShop.secretSnowMap);
-  const availableMaps = useMemo(
-    () => (secretSnowUnlocked ? [...MAPS, SECRET_SNOW_MAP] : MAPS),
-    [secretSnowUnlocked],
-  );
-  const mapsRef = useRef<MapTheme[]>(availableMaps);
+  const availableMaps = MAPS;
+  const mapsRef = useRef<MapTheme[]>(MAPS);
   mapsRef.current = availableMaps;
 
   // Modals & customization refresh tick
@@ -211,11 +240,12 @@ export default function App() {
   const [lbOpen, setLbOpen] = useState(false);
   const [mpOpen, setMpOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const [codesListOpen, setCodesListOpen] = useState(false);
   const [modOpen, setModOpen] = useState(false);
   const modalOpenRef = useRef(false);
   const dirtyRenderRef = useRef(true);
   const ensureLoopRef = useRef<(() => void) | null>(null);
-  modalOpenRef.current = shopOpen || customOpen || lbOpen || mpOpen || pwOpen || modOpen;
+  modalOpenRef.current = shopOpen || customOpen || lbOpen || mpOpen || pwOpen || codesListOpen || modOpen;
 
   // Leaderboard & Firebase state
   const [lbFilter, setLbFilter] = useState<LeaderboardFilter>('ALL');
@@ -351,7 +381,7 @@ export default function App() {
     else if (mode === 'START') document.body.dataset.state = 'title';
     else if (mode === 'PLAYING') document.body.dataset.state = 'playing';
     else document.body.dataset.state = 'gameover';
-  }, [mode, paused, customVersion, currentBikeIdx, mapIdx, shopOpen, customOpen, lbOpen, mpOpen, pwOpen, modOpen]);
+  }, [mode, paused, customVersion, currentBikeIdx, mapIdx, shopOpen, customOpen, lbOpen, mpOpen, pwOpen, codesListOpen, modOpen]);
 
   // Multiplayer client instance
   const mpRef = useRef<MultiplayerClient | null>(null);
@@ -1065,6 +1095,35 @@ export default function App() {
         return;
       }
 
+      const prevSec = shopRef.current.playSeconds || 0;
+      const nextSec = prevSec + dt;
+      shopRef.current.playSeconds = nextSec;
+      const crossedMilestones = getUnlockedTimedMilestones(nextSec);
+      let unlockedNewTimed = false;
+      for (const m of crossedMilestones) {
+        if (!bikesRef.current.some((b) => b.id === m.bike.id)) {
+          if (!shopRef.current.timedUnlocked.includes(m.bike.id)) {
+            shopRef.current.timedUnlocked = [...shopRef.current.timedUnlocked, m.bike.id];
+          }
+          setBikes((prev) => {
+            if (prev.some((b) => b.id === m.bike.id)) return prev;
+            const nextList = [...prev, m.bike];
+            bikesRef.current = nextList;
+            return nextList;
+          });
+          soundRef.current?.playBankChime();
+          callbacksRef.current.showToast(
+            `SECRET BIKE UNLOCKED (${m.secondsRequired}s): ${m.bike.name}!`,
+            'text-amber-300',
+          );
+          addFloatingText(`UNLOCKED: ${m.bike.name}!`, getBikeAnchorX() + 40, getBikeRoadY() - 250, '#fde047');
+          unlockedNewTimed = true;
+        }
+      }
+      if (unlockedNewTimed || Math.floor(nextSec / 5) !== Math.floor(prevSec / 5)) {
+        persistShop();
+      }
+
       const hasChiBattery = supportsChiBattery(bike) && shopRef.current.chiBatteryEquipped.includes(bike.id);
       const isStuntMap = !!mapsRef.current[s.mapIndex]?.stunt;
       const { maxMph, maxSpeed, accel } = getEffectiveSpeedLimits(bike, isStuntMap, hasChiBattery);
@@ -1422,6 +1481,10 @@ export default function App() {
       const customColorHex = customColorId
         ? CUSTOM_COLORS.find((c) => c.id === customColorId)?.hex
         : undefined;
+      const gutsSeat = (shopRef.current.gutsSeatEquipped || []).includes(bike.id);
+      const seatBaseColorHex = shopRef.current.seatBaseColor?.[bike.id];
+      const seatRibColorHex = shopRef.current.seatRibColor?.[bike.id];
+      const bikeStickers = shopRef.current.stickers?.[bike.id];
 
       renderBikeAndRider({
         ctx,
@@ -1435,6 +1498,10 @@ export default function App() {
         suspension: s.suspension,
         chiBattery: hasChiBattery,
         customColorHex,
+        gutsSeat,
+        seatBaseColorHex,
+        seatRibColorHex,
+        stickers: bikeStickers,
       });
       ctx.restore();
 
@@ -1512,6 +1579,7 @@ export default function App() {
         setCustomOpen(false);
         setMpOpen(false);
         setPwOpen(false);
+        setCodesListOpen(false);
         setModOpen(false);
         callbacksRef.current.togglePause();
       } else if (code === 'KeyP') {
@@ -1848,6 +1916,72 @@ export default function App() {
     setCustomVersion((v) => v + 1);
   };
 
+  const handleToggleGutsSeat = (bikeId: string) => {
+    const sh = shopRef.current;
+    const prevList = sh.gutsSeatEquipped || [];
+    const active = prevList.includes(bikeId);
+    sh.gutsSeatEquipped = active ? prevList.filter((id) => id !== bikeId) : [...prevList, bikeId];
+    persistShop();
+    soundRef.current?.init();
+    soundRef.current?.playSwitchBlip();
+    setCustomVersion((v) => v + 1);
+    showToast(active ? 'STOCK SEAT COVER RESTORED' : 'GUTS RIBBED SEAT EQUIPPED!', 'text-rose-300');
+  };
+
+  const handleSetSeatBaseColor = (bikeId: string, hex: string | null) => {
+    const sh = shopRef.current;
+    const next = { ...(sh.seatBaseColor || {}) };
+    if (hex === null) delete next[bikeId];
+    else next[bikeId] = hex;
+    sh.seatBaseColor = next;
+    persistShop();
+    soundRef.current?.init();
+    soundRef.current?.playSwitchBlip();
+    setCustomVersion((v) => v + 1);
+  };
+
+  const handleSetSeatRibColor = (bikeId: string, hex: string) => {
+    const sh = shopRef.current;
+    sh.seatRibColor = { ...(sh.seatRibColor || {}), [bikeId]: hex };
+    persistShop();
+    soundRef.current?.init();
+    soundRef.current?.playSwitchBlip();
+    setCustomVersion((v) => v + 1);
+  };
+
+  const handleAddSticker = (bikeId: string, sticker: PlacedSticker) => {
+    const sh = shopRef.current;
+    const existing = sh.stickers?.[bikeId] || [];
+    sh.stickers = { ...(sh.stickers || {}), [bikeId]: [...existing, sticker] };
+    persistShop();
+    soundRef.current?.init();
+    soundRef.current?.playBankChime();
+    setCustomVersion((v) => v + 1);
+    showToast('STICKER APPLIED TO BIKE!', 'text-indigo-300');
+  };
+
+  const handleRemoveSticker = (bikeId: string, stickerId: string) => {
+    const sh = shopRef.current;
+    const existing = sh.stickers?.[bikeId] || [];
+    sh.stickers = { ...(sh.stickers || {}), [bikeId]: existing.filter((s) => s.uid !== stickerId) };
+    persistShop();
+    soundRef.current?.init();
+    soundRef.current?.playSwitchBlip();
+    setCustomVersion((v) => v + 1);
+  };
+
+  const handleClearStickers = (bikeId: string) => {
+    const sh = shopRef.current;
+    const next = { ...(sh.stickers || {}) };
+    delete next[bikeId];
+    sh.stickers = next;
+    persistShop();
+    soundRef.current?.init();
+    soundRef.current?.playSwitchBlip();
+    setCustomVersion((v) => v + 1);
+    showToast('STICKERS CLEARED', 'text-stone-300');
+  };
+
   // Hold Trick Combo Helper for Mouse / Touch Buttons (1-6)
   const bindTrickHoldHandlers = (tid: number) => ({
     onMouseDown: (e: React.MouseEvent) => {
@@ -1947,6 +2081,11 @@ export default function App() {
       setCustomVersion((v) => v + 1);
       setModOpen(true);
       showToast('GIORGI MOD MENU OPENED!', 'text-fuchsia-300');
+    } else if (cleanCode === '04121401') {
+      setCodesListOpen(true);
+      soundRef.current?.init();
+      soundRef.current?.playBankChime();
+      showToast('ALL SECRET CODES UNLOCKED!', 'text-amber-300');
     } else {
       showToast('WRONG PASSWORD', 'text-red-300');
     }
@@ -1987,16 +2126,14 @@ export default function App() {
   const handleActivateSecretSnowMap = () => {
     shopRef.current.secretSnowMap = true;
     persistShop();
-    setSecretSnowUnlocked(true);
-    const nextMaps = [...MAPS, SECRET_SNOW_MAP];
-    mapsRef.current = nextMaps;
-    const secretIdx = nextMaps.length - 1;
-    simRef.current.mapIndex = secretIdx;
-    setMapIdx(secretIdx);
+    const snowIdx = MAPS.findIndex((m) => m.name === SECRET_SNOW_MAP.name);
+    const targetIdx = snowIdx >= 0 ? snowIdx : 0;
+    simRef.current.mapIndex = targetIdx;
+    setMapIdx(targetIdx);
     simRef.current.stunt = createInitialStunt(simRef.current.worldX);
     setCustomVersion((v) => v + 1);
     setModOpen(false);
-    showToast('SECRET MAP: SNOW VILLAGE!', 'text-sky-300');
+    showToast('MAP: SNOW VILLAGE!', 'text-sky-300');
   };
 
   // Multiplayer actions
@@ -2447,6 +2584,12 @@ export default function App() {
         onToggleChiBattery={handleToggleChiBattery}
         onBuyColor={handleBuyColor}
         onEquipColor={handleEquipColor}
+        onToggleGutsSeat={handleToggleGutsSeat}
+        onSetSeatBaseColor={handleSetSeatBaseColor}
+        onSetSeatRibColor={handleSetSeatRibColor}
+        onAddSticker={handleAddSticker}
+        onRemoveSticker={handleRemoveSticker}
+        onClearStickers={handleClearStickers}
         onOpenShop={() => {
           setCustomOpen(false);
           setShopOpen(true);
@@ -2512,6 +2655,15 @@ export default function App() {
         open={pwOpen}
         onSubmit={handleSecretSubmit}
         onClose={() => setPwOpen(false)}
+      />
+
+      <CodesListModal
+        open={codesListOpen}
+        onApplyCode={(c) => {
+          setCodesListOpen(false);
+          handleSecretSubmit(c);
+        }}
+        onClose={() => setCodesListOpen(false)}
       />
 
       <ModMenuModal

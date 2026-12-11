@@ -7,7 +7,9 @@ export type BikeStyleType =
   | 'kawasaki'
   | 'golf_cart'
   | 'corn_ebike'
-  | 'mtb_300';
+  | 'mtb_300'
+  | 'bat_bike'
+  | 'batmobile';
 
 export interface BikeColors {
   body: string;
@@ -179,6 +181,41 @@ export interface LocalRunEntry {
   t: number;
 }
 
+export type StickerDesignId =
+  | 'blue_edition'
+  | 'twin_bulls'
+  | 'ext_edition'
+  | 'guts_decal'
+  | 'bat_emblem'
+  | 'lightning_bolt'
+  | 'star_crown'
+  | 'number_67';
+
+export type StickerZoneId =
+  | 'shroud'
+  | 'front_plate'
+  | 'rear_fender'
+  | 'frame'
+  | 'swingarm'
+  | 'seat_side';
+
+export interface PlacedSticker {
+  uid: string;
+  designId: StickerDesignId;
+  zone: StickerZoneId;
+  size: number;
+  rotation: number;
+  offsetX: number;
+  offsetY: number;
+  glitter: boolean;
+  tintHex: string;
+}
+
+export interface TimedBikeMilestone {
+  secondsRequired: number;
+  bike: BikeSpec;
+}
+
 export interface ShopState {
   money: number;
   owned: string[];
@@ -189,10 +226,16 @@ export interface ShopState {
   golf?: boolean;
   secretSnowMap?: boolean;
   shown: number;
+  playSeconds: number;
+  timedUnlocked: string[];
   chiBatteryOwned: string[];
   chiBatteryEquipped: string[];
   colorsOwned: Record<string, string[]>;
   colorEquipped: Record<string, string>;
+  gutsSeatEquipped: string[];
+  seatBaseColor: Record<string, string>;
+  seatRibColor: Record<string, string>;
+  stickers: Record<string, PlacedSticker[]>;
 }
 
 export interface RemotePlayerPacket {

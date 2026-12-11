@@ -1,4 +1,14 @@
-import type { BikeSpec, CustomPaintColor, HelmetOption, MapName, MapTheme, RiderPose } from './types';
+import type {
+  BikeSpec,
+  CustomPaintColor,
+  HelmetOption,
+  MapName,
+  MapTheme,
+  RiderPose,
+  StickerDesignId,
+  StickerZoneId,
+  TimedBikeMilestone,
+} from './types';
 
 export const BIKES: BikeSpec[] = [
   {
@@ -240,6 +250,145 @@ export const SECRET_GOLF_CART: BikeSpec = {
   price: 0,
 };
 
+export const BATMOBILE_BIKE: BikeSpec = {
+  id: 'batmobile',
+  name: 'BATMOBILE',
+  swatch: '#27272a',
+  styleType: 'batmobile',
+  wheelRadius: 36,
+  wheelbase: 196,
+  scale: 1.0,
+  maxMph: 520,
+  maxSpeed: 9360,
+  accel: 8200,
+  gasLiftTorque: 6.3,
+  leanBackTorque: 5.5,
+  leanFwdTorque: 6.1,
+  brakeDropTorque: 7.7,
+  baseMultiplier: 4,
+  soundType: 'electric',
+  hasExhaust: false,
+  price: 0,
+};
+
+export const BATCYCLE_BIKE: BikeSpec = {
+  id: 'bat_bike',
+  name: 'BATCYCLE',
+  swatch: '#eab308',
+  styleType: 'bat_bike',
+  wheelRadius: 41,
+  wheelbase: 176,
+  scale: 1.0,
+  maxMph: 480,
+  maxSpeed: 8640,
+  accel: 7600,
+  gasLiftTorque: 6.4,
+  leanBackTorque: 5.6,
+  leanFwdTorque: 6.2,
+  brakeDropTorque: 7.6,
+  baseMultiplier: 4,
+  soundType: 'electric',
+  hasExhaust: false,
+  price: 0,
+};
+
+export const TIMED_SECRET_BIKES: TimedBikeMilestone[] = [
+  { secondsRequired: 500, bike: BATMOBILE_BIKE },
+  { secondsRequired: 1000, bike: BATCYCLE_BIKE },
+  {
+    secondsRequired: 2000,
+    bike: {
+      ...BATCYCLE_BIKE,
+      id: 'nightwing_batcycle',
+      name: 'NIGHTWING MK-II',
+      swatch: '#38bdf8',
+      maxMph: 560,
+      maxSpeed: 10080,
+      accel: 8800,
+      baseMultiplier: 5,
+      colors: {
+        body: '#0f172a',
+        fender: '#0284c7',
+        swing: '#1e293b',
+        fork: '#38bdf8',
+        accent: '#38bdf8',
+      },
+    },
+  },
+  {
+    secondsRequired: 3000,
+    bike: {
+      ...BATMOBILE_BIKE,
+      id: 'gold_batmobile',
+      name: 'GOLD BATMOBILE',
+      swatch: '#facc15',
+      maxMph: 640,
+      maxSpeed: 11520,
+      accel: 9800,
+      baseMultiplier: 5,
+      colors: {
+        body: '#18181b',
+        fender: '#eab308',
+        swing: '#27272a',
+        fork: '#facc15',
+        accent: '#facc15',
+      },
+    },
+  },
+  {
+    secondsRequired: 4000,
+    bike: {
+      ...BATCYCLE_BIKE,
+      id: 'crimson_batcycle',
+      name: 'CRIMSON KNIGHT',
+      swatch: '#ef4444',
+      maxMph: 700,
+      maxSpeed: 12600,
+      accel: 10600,
+      baseMultiplier: 6,
+      colors: {
+        body: '#18181b',
+        fender: '#dc2626',
+        swing: '#27272a',
+        fork: '#ef4444',
+        accent: '#ef4444',
+      },
+    },
+  },
+  {
+    secondsRequired: 5000,
+    bike: {
+      ...BATMOBILE_BIKE,
+      id: 'apex_batmobile',
+      name: 'APEX BATMOBILE',
+      swatch: '#a855f7',
+      maxMph: 760,
+      maxSpeed: 13680,
+      accel: 11400,
+      baseMultiplier: 6,
+      colors: {
+        body: '#111827',
+        fender: '#9333ea',
+        swing: '#1f2937',
+        fork: '#c084fc',
+        accent: '#c084fc',
+      },
+    },
+  },
+];
+
+export const SECRET_SNOW_MAP: MapTheme = {
+  name: 'SNOW VILLAGE',
+  snowVillage: true,
+  sky: ['#6b84a1', '#9db4cc', '#d4e2f0'],
+  foliage: '#14532d',
+  trunk: '#3b2f2f',
+  bush: '#f8fafc',
+  fence: '#b89463',
+  curb: '#f1f5f9',
+  road: '#3b4758',
+};
+
 export const MAPS: MapTheme[] = [
   {
     name: 'AUTUMN',
@@ -261,6 +410,7 @@ export const MAPS: MapTheme[] = [
     curb: '#94a3b8',
     road: '#3f4a5a',
   },
+  SECRET_SNOW_MAP,
   {
     name: 'DESERT',
     sky: ['#f59e0b', '#fbbf6a', '#fcd9a0'],
@@ -294,19 +444,7 @@ export const MAPS: MapTheme[] = [
   },
 ];
 
-export const SECRET_SNOW_MAP: MapTheme = {
-  name: 'SNOW VILLAGE',
-  snowVillage: true,
-  sky: ['#6b84a1', '#9db4cc', '#d4e2f0'],
-  foliage: '#14532d',
-  trunk: '#3b2f2f',
-  bush: '#f8fafc',
-  fence: '#b89463',
-  curb: '#f1f5f9',
-  road: '#3b4758',
-};
-
-export const ALLOWED_MAP_NAMES: MapName[] = MAPS.map((m) => m.name);
+export const ALLOWED_MAP_NAMES: MapName[] = ['AUTUMN', 'SNOW', 'DESERT', 'NIGHT', 'STUNT PARK'];
 
 export const HELMETS: HelmetOption[] = [
   { name: 'NO HELMET', color: null },
@@ -330,6 +468,59 @@ export const CUSTOM_COLORS: CustomPaintColor[] = [
   { id: 'royal_violet', name: 'ULTRAVIOLET', hex: '#7c3aed', price: 200000 },
   { id: 'hot_pink', name: 'HYPER PINK', hex: '#db2777', price: 200000 },
   { id: 'stealth_gold', name: 'CHAMPION GOLD', hex: '#eab308', price: 200000 },
+];
+
+export const SEAT_COLORS: { id: string; name: string; hex: string }[] = [
+  { id: 'stealth_black', name: 'Black', hex: '#18181b' },
+  { id: 'racing_red', name: 'Red', hex: '#dc2626' },
+  { id: 'cobalt_blue', name: 'Blue', hex: '#2563eb' },
+  { id: 'kawi_green', name: 'Green', hex: '#22c55e' },
+  { id: 'ice_white', name: 'White', hex: '#e4e4e7' },
+  { id: 'ktm_orange', name: 'Orange', hex: '#ea580c' },
+  { id: 'violet_purple', name: 'Purple', hex: '#7c3aed' },
+  { id: 'gold_yellow', name: 'Gold', hex: '#eab308' },
+  { id: 'hyper_pink', name: 'Pink', hex: '#db2777' },
+];
+
+export const SEAT_RIB_COLORS: { id: string; name: string; hex: string }[] = [
+  { id: 'rib_white', name: 'White', hex: '#f8fafc' },
+  { id: 'rib_red', name: 'Red', hex: '#ef4444' },
+  { id: 'rib_blue', name: 'Ice Blue', hex: '#38bdf8' },
+  { id: 'rib_green', name: 'Lime', hex: '#4ade80' },
+  { id: 'rib_gold', name: 'Gold', hex: '#facc15' },
+  { id: 'rib_orange', name: 'Orange', hex: '#fb923c' },
+  { id: 'rib_pink', name: 'Pink', hex: '#f472b6' },
+  { id: 'rib_black', name: 'Murdered', hex: '#09090b' },
+];
+
+export const STICKER_DESIGNS: { id: StickerDesignId; name: string; subtitle: string; defaultTint: string }[] = [
+  { id: 'blue_edition', name: 'BLUE EDITION', subtitle: 'Bull · MXW Glitter', defaultTint: '#e2e8f0' },
+  { id: 'twin_bulls', name: 'MXW BULLS', subtitle: 'Charging Twin Bulls', defaultTint: '#f8fafc' },
+  { id: 'ext_edition', name: 'EXT PRO', subtitle: 'Die-Cut Sparkle Bar', defaultTint: '#f8fafc' },
+  { id: 'guts_decal', name: 'GUTS RACING', subtitle: 'Red Oval Patch', defaultTint: '#ef4444' },
+  { id: 'bat_emblem', name: 'BAT EMBLEM', subtitle: 'Dark Knight Crest', defaultTint: '#facc15' },
+  { id: 'lightning_bolt', name: 'HIGH VOLT', subtitle: 'E-Moto Bolt', defaultTint: '#38bdf8' },
+  { id: 'star_crown', name: 'KING CROWN', subtitle: 'Champion Seal', defaultTint: '#fbbf24' },
+  { id: 'number_67', name: '#67 PLATE', subtitle: 'Factory Race Digit', defaultTint: '#ffffff' },
+];
+
+export const STICKER_ZONES: { id: StickerZoneId; name: string }[] = [
+  { id: 'shroud', name: 'Side Shroud' },
+  { id: 'front_plate', name: 'Front / Nose' },
+  { id: 'rear_fender', name: 'Rear Fender' },
+  { id: 'frame', name: 'Frame / Tank' },
+  { id: 'swingarm', name: 'Swingarm' },
+  { id: 'seat_side', name: 'Seat Flank' },
+];
+
+export const STICKER_TINTS: { id: string; name: string; hex: string }[] = [
+  { id: 'silver', name: 'Silver', hex: '#f1f5f9' },
+  { id: 'ice_blue', name: 'Ice Blue', hex: '#38bdf8' },
+  { id: 'gold', name: 'Gold', hex: '#facc15' },
+  { id: 'crimson', name: 'Red', hex: '#ef4444' },
+  { id: 'lime', name: 'Lime', hex: '#4ade80' },
+  { id: 'pink', name: 'Pink', hex: '#f472b6' },
+  { id: 'orange', name: 'Orange', hex: '#fb923c' },
 ];
 
 export const ZERO_POSE: RiderPose = {
@@ -370,3 +561,55 @@ export const PHYSICS = {
   stoppieSweetMax: 0.8,
   stoppieFlipAngle: 1.12,
 };
+
+export interface SecretCodeInfo {
+  code: string;
+  title: string;
+  effect: string;
+  badge: string;
+}
+
+export const SECRET_CODES: SecretCodeInfo[] = [
+  {
+    code: '6767',
+    title: 'MTB 300',
+    effect: 'Unlocks and equips the 300 MPH stunt mountain bike.',
+    badge: 'VEHICLE',
+  },
+  {
+    code: 'golf',
+    title: 'Golf Cart',
+    effect: 'Unlocks and equips the 600 MPH custom Golf Cart.',
+    badge: 'VEHICLE',
+  },
+  {
+    code: '0412',
+    title: 'Infinite Money',
+    effect: 'Grants unlimited cash ($∞) for buying bikes and parts.',
+    badge: 'CASH',
+  },
+  {
+    code: '123321',
+    title: 'Disable Inf Money',
+    effect: 'Turns off infinite money and restores normal balance mode.',
+    badge: 'CASH',
+  },
+  {
+    code: '1234',
+    title: 'Disable Money',
+    effect: 'Sets cash to $0 and disables earning or using money.',
+    badge: 'CASH',
+  },
+  {
+    code: 'giorgi',
+    title: 'Giorgi Mod Menu',
+    effect: 'Opens the mod menu to edit cash, kick players in rooms, or switch maps.',
+    badge: 'MODS',
+  },
+  {
+    code: '04121401',
+    title: 'All Codes List',
+    effect: 'Displays every secret code you can type and what each one unlocks.',
+    badge: 'DIRECTORY',
+  },
+];

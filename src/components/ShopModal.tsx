@@ -1,4 +1,6 @@
-import { KeyRound, Palette, ShoppingBag, X } from 'lucide-react';
+import { Clock, KeyRound, Lock, Palette, ShoppingBag, Unlock, X } from 'lucide-react';
+import { TIMED_SECRET_BIKES } from '../game/config';
+import { getNextTimedMilestone } from '../game/physics';
 import type { BikeSpec, ShopState } from '../game/types';
 
 interface ShopModalProps {
@@ -18,6 +20,17 @@ export function ShopModal(props: ShopModalProps) {
   if (!open) return null;
 
   const isOwned = (b: BikeSpec) => b.price === 0 || shop.owned.includes(b.id);
+  const elapsedSec = Math.floor(shop.playSeconds || 0);
+  const nextMilestone = getNextTimedMilestone(elapsedSec);
+  const remainingSec = Math.max(0, nextMilestone.secondsRequired - elapsedSec);
+  const prevStep =
+    nextMilestone.secondsRequired <= 500
+      ? 0
+      : nextMilestone.secondsRequired === 1000
+        ? 500
+        : nextMilestone.secondsRequired - 1000;
+  const span = Math.max(1, nextMilestone.secondsRequired - prevStep);
+  const progressPct = Math.min(100, Math.max(0, Math.round(((elapsedSec - prevStep) / span) * 100)));
 
   return (
     <div
@@ -29,7 +42,7 @@ export function ShopModal(props: ShopModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-stone-900 text-stone-100 rounded-2xl border-2 border-amber-400/80 p-5 w-full max-w-md max-h-[85vh] overflow-y-auto shadow-2xl">
+      <div className="bg-stone-900 text-stone-100 rounded-2xl border-2 border-amber-400/80 p-5 w-full max-w-lg max-h-[88vh] overflow-y-auto shadow-2xl">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-amber-400" />
@@ -71,7 +84,7 @@ export function ShopModal(props: ShopModalProps) {
         </div>
 
         <p className="text-xs text-stone-400 mb-3">
-          Earn cash by holding wheelies and stoppies. Spend it on high-speed bikes.
+          Earn cash by holding wheelies and stoppies. Ride longer to auto-unlock secret bikes at 500s, 1,000s, and every 1,000s!
         </p>
 
         <div className="mb-3 font-mono-num text-lg font-black text-amber-300">
@@ -81,6 +94,70 @@ export function ShopModal(props: ShopModalProps) {
           ) : (
             `$${shop.inf ? '∞' : Math.floor(shop.money).toLocaleString()}`
           )}
+        </div>
+
+        {/* Timed Secret Bike Unlocks */}
+        <div className="mb-4 rounded-xl bg-stone-950 border border-amber-400/40 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-300">
+              <Clock className="w-3.5 h-3.5" />
+              <span>Timed Secret Bikes</span>
+            </div>
+            <span className="font-mono-num text-[11px] font-black text-sky-300">
+              {elapsedSec.toLocaleString()}s Ridden · Next {nextMilestone.secondsRequired.toLocaleString()}s ({remainingSec}s left)
+            </span>
+          </div>
+
+          <div className="w-full h-2 rounded-full bg-stone-800 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-amber-400 to-sky-400 transition-all"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {TIMED_SECRET_BIKES.slice(0, 4).map((m) => {
+              const unlocked = elapsedSec >= m.secondsRequired;
+              const thumbSrc =
+                m.bike.id === 'batmobile' || m.bike.styleType === 'batmobile'
+                  ? '/assets/aistudio/image_037108f4.png'
+                  : m.bike.id === 'bat_bike' || m.bike.styleType === 'bat_bike'
+                    ? '/assets/aistudio/image_0887dcf1.png'
+                    : null;
+              return (
+                <div
+                  key={m.bike.id}
+                  className={`flex items-center gap-2 rounded-lg p-2 border ${
+                    unlocked
+                      ? 'bg-emerald-950/35 border-emerald-500/40'
+                      : 'bg-stone-900/90 border-stone-800'
+                  }`}
+                >
+                  {thumbSrc ? (
+                    <img
+                      src={thumbSrc}
+                      alt={m.bike.name}
+                      className="w-11 h-8 rounded object-cover border border-stone-700 shrink-0 bg-black"
+                    />
+                  ) : null}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-black text-white truncate">{m.bike.name}</div>
+                    <div className="text-[10px] font-mono-num text-stone-400">
+                      {m.secondsRequired.toLocaleString()}s · {m.bike.maxMph} MPH
+                    </div>
+                  </div>
+                  {unlocked ? (
+                    <Unlock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="text-[10px] text-stone-400 font-medium">
+            + Unlocks a new custom tier every +1,000s (2,000s, 3,000s, 4,000s, 5,000s, 6,000s...).
+          </div>
         </div>
 
         <div className="divide-y divide-stone-800">

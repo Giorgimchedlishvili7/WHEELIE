@@ -1,10 +1,13 @@
 import {
+  BATCYCLE_BIKE,
+  BATMOBILE_BIKE,
   CHIBATTERY_ACCEL,
   CHIBATTERY_MAX_MPH,
   CHIBATTERY_MAX_SPEED,
   PHYSICS,
+  TIMED_SECRET_BIKES,
 } from './config';
-import type { BikeSpec, InputState, SuspensionState } from './types';
+import type { BikeSpec, InputState, SuspensionState, TimedBikeMilestone } from './types';
 
 export const TAU = Math.PI * 2;
 export const STUNT_PARK_MAX_MPH = 50;
@@ -12,6 +15,59 @@ export const STUNT_PARK_MAX_SPEED = 900;
 
 export function supportsChiBattery(bike: Pick<BikeSpec, 'soundType' | 'hasExhaust'>): boolean {
   return bike.soundType !== 'gas' && !bike.hasExhaust;
+}
+
+const PROCEDURAL_SWATCHES = ['#38bdf8', '#facc15', '#ef4444', '#a855f7', '#22c55e', '#f97316'];
+
+export function getTimedMilestoneForSeconds(secondsRequired: number): TimedBikeMilestone | null {
+  const fixed = TIMED_SECRET_BIKES.find((m) => m.secondsRequired === secondsRequired);
+  if (fixed) return fixed;
+  if (secondsRequired >= 6000 && secondsRequired % 1000 === 0) {
+    const tier = Math.floor(secondsRequired / 1000);
+    const isCar = tier % 2 === 1;
+    const base = isCar ? BATMOBILE_BIKE : BATCYCLE_BIKE;
+    const accent = PROCEDURAL_SWATCHES[tier % PROCEDURAL_SWATCHES.length];
+    return {
+      secondsRequired,
+      bike: {
+        ...base,
+        id: `secret_tier_${secondsRequired}`,
+        name: `${isCar ? 'BATMOBILE' : 'BATCYCLE'} ${tier}K`,
+        swatch: accent,
+        maxMph: base.maxMph + tier * 55,
+        maxSpeed: Math.round((base.maxMph + tier * 55) * 18),
+        accel: base.accel + tier * 700,
+        baseMultiplier: Math.min(10, 4 + Math.floor(tier / 2)),
+        colors: {
+          body: '#111827',
+          fender: accent,
+          swing: '#1f2937',
+          fork: accent,
+          accent,
+        },
+      },
+    };
+  }
+  return null;
+}
+
+export function getUnlockedTimedMilestones(playSeconds: number): TimedBikeMilestone[] {
+  const safeSec = Math.max(0, Number.isFinite(playSeconds) ? playSeconds : 0);
+  const unlocked = TIMED_SECRET_BIKES.filter((m) => safeSec >= m.secondsRequired);
+  const maxStep = Math.floor(safeSec / 1000) * 1000;
+  for (let sec = 6000; sec <= maxStep; sec += 1000) {
+    const extra = getTimedMilestoneForSeconds(sec);
+    if (extra) unlocked.push(extra);
+  }
+  return unlocked;
+}
+
+export function getNextTimedMilestone(playSeconds: number): TimedBikeMilestone {
+  const safeSec = Math.max(0, Number.isFinite(playSeconds) ? playSeconds : 0);
+  const nextFixed = TIMED_SECRET_BIKES.find((m) => safeSec < m.secondsRequired);
+  if (nextFixed) return nextFixed;
+  const nextThousand = (Math.floor(safeSec / 1000) + 1) * 1000;
+  return getTimedMilestoneForSeconds(Math.max(6000, nextThousand)) || TIMED_SECRET_BIKES[TIMED_SECRET_BIKES.length - 1];
 }
 
 export function getEffectiveSpeedLimits(

@@ -1,19 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BATCYCLE_BIKE,
+  BATMOBILE_BIKE,
   BIKES,
   CHIBATTERY_MAX_MPH,
   CHIBATTERY_MAX_SPEED,
   CUSTOM_COLORS,
+  MAPS,
+  SEAT_COLORS,
+  SEAT_RIB_COLORS,
+  SECRET_CODES,
   SECRET_GOLF_CART,
   SECRET_MTB_BIKE,
   SECRET_SNOW_MAP,
+  STICKER_DESIGNS,
+  STICKER_ZONES,
   TRICKS,
 } from './config';
 import {
   computeDisplayMph,
   courseHeightAt,
   getEffectiveSpeedLimits,
+  getNextTimedMilestone,
+  getUnlockedTimedMilestones,
   STUNT_PARK_MAX_MPH,
   STUNT_PARK_MAX_SPEED,
   stepSuspensionSpring,
@@ -136,4 +146,42 @@ test('Customization colors cost $200,000, NO HAND/DOUBLE removed, and tricks 1-4
   assert.equal(trickNames.includes('DOUBLE DRAG'), false);
   assert.equal(SECRET_SNOW_MAP.name, 'SNOW VILLAGE');
   assert.equal(SECRET_SNOW_MAP.snowVillage, true);
+  assert.ok(MAPS.some((m) => m.name === 'SNOW VILLAGE'), 'SNOW VILLAGE map must be in public MAPS rotation');
+});
+
+test('Timed secret bikes unlock Batmobile at 500s, Batcycle at 1000s, and new bikes every 1000s', () => {
+  assert.equal(getUnlockedTimedMilestones(0).length, 0);
+  assert.equal(getUnlockedTimedMilestones(499).length, 0);
+  assert.equal(getNextTimedMilestone(120).secondsRequired, 500);
+
+  const at500 = getUnlockedTimedMilestones(500);
+  assert.equal(at500.length, 1);
+  assert.equal(at500[0].bike.id, BATMOBILE_BIKE.id);
+  assert.equal(getNextTimedMilestone(500).secondsRequired, 1000);
+
+  const at1000 = getUnlockedTimedMilestones(1000);
+  assert.equal(at1000.length, 2);
+  assert.equal(at1000[1].bike.id, BATCYCLE_BIKE.id);
+  assert.equal(getNextTimedMilestone(1000).secondsRequired, 2000);
+
+  const at6000 = getUnlockedTimedMilestones(6000);
+  assert.equal(at6000.length, 7);
+  assert.equal(at6000[at6000.length - 1].secondsRequired, 6000);
+  assert.equal(getNextTimedMilestone(6000).secondsRequired, 7000);
+
+  assert.equal(getEffectiveSpeedLimits(BATMOBILE_BIKE, false, false).maxMph, 520);
+  assert.equal(getEffectiveSpeedLimits(BATCYCLE_BIKE, false, false).maxMph, 480);
+  assert.ok(SEAT_COLORS.length >= 6 && SEAT_RIB_COLORS.length >= 6);
+  assert.ok(STICKER_DESIGNS.some((d) => d.id === 'blue_edition'));
+  assert.ok(STICKER_ZONES.length >= 5);
+});
+
+test('SECRET_CODES directory includes 04121401 and all active codes', () => {
+  const codes = SECRET_CODES.map((c) => c.code);
+  for (const expected of ['6767', 'golf', '0412', '123321', '1234', 'giorgi', '04121401']) {
+    assert.ok(codes.includes(expected), `Expected secret code "${expected}" in SECRET_CODES`);
+  }
+  for (const entry of SECRET_CODES) {
+    assert.ok(entry.title.trim().length > 0 && entry.effect.trim().length > 0);
+  }
 });
