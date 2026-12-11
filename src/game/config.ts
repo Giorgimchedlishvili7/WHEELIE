@@ -294,6 +294,18 @@ export const MAPS: MapTheme[] = [
   },
 ];
 
+export const SECRET_SNOW_MAP: MapTheme = {
+  name: 'SNOW VILLAGE',
+  snowVillage: true,
+  sky: ['#6b84a1', '#9db4cc', '#d4e2f0'],
+  foliage: '#14532d',
+  trunk: '#3b2f2f',
+  bush: '#f8fafc',
+  fence: '#b89463',
+  curb: '#f1f5f9',
+  road: '#3b4758',
+};
+
 export const ALLOWED_MAP_NAMES: MapName[] = MAPS.map((m) => m.name);
 
 export const HELMETS: HelmetOption[] = [
@@ -329,7 +341,6 @@ export const ZERO_POSE: RiderPose = {
   fSeat: 0,
   hand: 0,
   foot: 0,
-  noHand: 0,
   superman: 0,
 };
 
@@ -337,9 +348,7 @@ export const TRICKS: Record<number, { name: string; mult: number; p: Partial<Rid
   1: { name: 'SEAT STAND', mult: 1.5, p: { hx: 6, hy: -50, leanAbs: 0.85, leanW: 1, fSeat: 1 } },
   2: { name: 'HAND DRAG', mult: 2, p: { hx: -6, hy: 3, leanAbs: 0.14, leanW: 0.92, hand: 1 } },
   3: { name: 'FOOT DRAG', mult: 2.5, p: { hx: -10, hy: 4, leanAbs: 0.1, leanW: 0.88, foot: 1 } },
-  4: { name: 'NO HANDER', mult: 3, p: { hx: -4, hy: -6, leanAbs: -0.18, leanW: 0.95, noHand: 1 } },
-  5: { name: 'SUPERMAN', mult: 3.5, p: { hx: -18, hy: -20, leanAbs: 1.15, leanW: 1, superman: 1 } },
-  6: { name: 'DOUBLE DRAG', mult: 4, p: { hx: -12, hy: 5, leanAbs: 0.12, leanW: 0.92, hand: 1, foot: 1 } },
+  4: { name: 'SUPERMAN', mult: 3.5, p: { hx: -18, hy: -20, leanAbs: 1.15, leanW: 1, superman: 1 } },
 };
 
 export const PHYSICS = {

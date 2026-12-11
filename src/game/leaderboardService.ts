@@ -161,6 +161,7 @@ export async function fetchMapTopRecords(mapName: MapName): Promise<GlobalLeader
   const fieldByMap: Record<MapName, string> = {
     AUTUMN: 'autumnScore',
     SNOW: 'snowScore',
+    'SNOW VILLAGE': 'snowScore',
     DESERT: 'desertScore',
     NIGHT: 'nightScore',
     'STUNT PARK': 'stuntParkScore',

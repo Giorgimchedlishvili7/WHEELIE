@@ -167,6 +167,8 @@ export interface LocalSnapshotSource {
   stoppieAngle: number;
   normalRider: boolean;
   handDrag: number;
+  footDrag?: number;
+  superman?: number;
   seatStand: number;
   score: number;
   mode: GameMode;
@@ -186,6 +188,7 @@ export class MultiplayerClient {
   public playerName = 'RIDER';
   public remotePlayers: Record<string, RemotePlayerPacket> = {};
   public statusText = '';
+  private kickedIds: Record<string, number> = {};
   private lastSyncTime = 0;
   private generation = 0;
   private onUiChange: () => void;
@@ -235,6 +238,8 @@ export class MultiplayerClient {
       stoppieAngle: s.stoppieAngle,
       normalRider: s.normalRider,
       handDrag: s.handDrag,
+      footDrag: s.footDrag,
+      superman: s.superman,
       seatStand: s.seatStand,
       score: Math.floor(s.score),
       mode: s.mode,
@@ -247,8 +252,82 @@ export class MultiplayerClient {
     };
   }
 
+  private handleKickSignal(targetId: string, byName?: string): boolean {
+    if (targetId === this.localId) {
+      this.onToast(
+        byName ? `KICKED BY ${byName}!` : 'YOU WERE KICKED FROM THE SERVER!',
+        'text-red-400',
+      );
+      this.teardown();
+      return true;
+    }
+    this.kickedIds[targetId] = Date.now();
+    if (this.remotePlayers[targetId]) {
+      delete this.remotePlayers[targetId];
+      this.onUiChange();
+    }
+    return false;
+  }
+
+  public kickPlayer(targetId: string): void {
+    if (!this.roomCode || !targetId || targetId === this.localId) return;
+    const targetName = this.remotePlayers[targetId]?.name || 'PLAYER';
+    this.kickedIds[targetId] = Date.now();
+    delete this.remotePlayers[targetId];
+
+    const kickMsg = { type: 'kick', id: targetId, by: this.playerName };
+    this.mqttSockets.forEach((s) => s.publish(kickMsg));
+    if (this.bc) {
+      try {
+        this.bc.postMessage(kickMsg);
+      } catch {
+        // ignore
+      }
+    }
+    if (this.isHost) {
+      this.clientConns.forEach((conn) => {
+        if (conn && conn.open) {
+          try {
+            conn.send(kickMsg);
+          } catch {
+            // ignore
+          }
+        }
+      });
+    } else if (this.hostConn && this.hostConn.open) {
+      try {
+        this.hostConn.send(kickMsg);
+      } catch {
+        // ignore
+      }
+    }
+
+    try {
+      const kickedKey = `uwg_room_kicked_${this.roomCode}`;
+      const rawKicked = localStorage.getItem(kickedKey);
+      const kickedMap = rawKicked ? (JSON.parse(rawKicked) as Record<string, number>) : {};
+      kickedMap[targetId] = Date.now();
+      localStorage.setItem(kickedKey, JSON.stringify(kickedMap));
+
+      const lsKey = `uwg_room_peers_${this.roomCode}`;
+      const rawPeers = localStorage.getItem(lsKey);
+      if (rawPeers) {
+        const peersMap = JSON.parse(rawPeers) as Record<string, RemotePlayerPacket>;
+        delete peersMap[targetId];
+        localStorage.setItem(lsKey, JSON.stringify(peersMap));
+      }
+    } catch {
+      // ignore
+    }
+
+    this.onToast(`KICKED ${targetName}!`, 'text-rose-300');
+    this.onUiChange();
+  }
+
   private upsertRemotePlayer(data: Partial<RemotePlayerPacket>): void {
     if (!data || !data.id || data.id === this.localId) return;
+    const kickedAt = this.kickedIds[data.id];
+    if (kickedAt && Date.now() - kickedAt < 12000) return;
     const existing = this.remotePlayers[data.id];
     if (!existing) {
       this.remotePlayers[data.id] = {
@@ -372,8 +451,13 @@ export class MultiplayerClient {
                 : new TextEncoder().encode(String(ev.data));
             streamChunks.push(rawBytes);
             parseMqttStreamBuffer(streamChunks, (_t, payloadStr) => {
-              const data = JSON.parse(payloadStr) as Partial<RemotePlayerPacket>;
-              if (!data || !data.id || data.id === this.localId) return;
+              const data = JSON.parse(payloadStr) as Partial<RemotePlayerPacket> & { by?: string };
+              if (!data || !data.id) return;
+              if (data.type === 'kick') {
+                this.handleKickSignal(data.id, data.by);
+                return;
+              }
+              if (data.id === this.localId) return;
               if (data.type === 'leave') {
                 delete this.remotePlayers[data.id];
                 this.onUiChange();
@@ -381,7 +465,7 @@ export class MultiplayerClient {
               }
               const isNew = !this.remotePlayers[data.id];
               this.upsertRemotePlayer(data);
-              if (isNew) {
+              if (isNew && !this.kickedIds[data.id]) {
                 this.onToast(`${data.name || 'RIDER'} JOINED!`, 'text-emerald-300');
                 entry.publish(this.buildLocalPacket('hello'));
               }
@@ -415,8 +499,23 @@ export class MultiplayerClient {
             const conn = rawConn as PeerConnectionLike;
             this.clientConns.set(conn.peer, conn);
             conn.on('data', (rawMsg) => {
-              const msg = rawMsg as { type?: string; player?: RemotePlayerPacket };
-              if (msg && (msg.type === 'client_state' || msg.type === 'join') && msg.player) {
+              const msg = rawMsg as { type?: string; id?: string; by?: string; player?: RemotePlayerPacket };
+              if (!msg) return;
+              if (msg.type === 'kick' && msg.id) {
+                if (!this.handleKickSignal(msg.id, msg.by)) {
+                  this.clientConns.forEach((c) => {
+                    if (c && c.open) {
+                      try {
+                        c.send(msg);
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  });
+                }
+                return;
+              }
+              if ((msg.type === 'client_state' || msg.type === 'join') && msg.player) {
                 this.upsertRemotePlayer(msg.player);
               }
             });
@@ -435,8 +534,13 @@ export class MultiplayerClient {
             }
           });
           conn.on('data', (rawMsg) => {
-            const msg = rawMsg as { type?: string; players?: RemotePlayerPacket[] };
-            if (msg && msg.type === 'room_roster' && Array.isArray(msg.players)) {
+            const msg = rawMsg as { type?: string; id?: string; by?: string; players?: RemotePlayerPacket[] };
+            if (!msg) return;
+            if (msg.type === 'kick' && msg.id) {
+              this.handleKickSignal(msg.id, msg.by);
+              return;
+            }
+            if (msg.type === 'room_roster' && Array.isArray(msg.players)) {
               msg.players.forEach((p) => this.upsertRemotePlayer(p));
             }
           });
@@ -457,9 +561,11 @@ export class MultiplayerClient {
       if (typeof BroadcastChannel !== 'undefined') {
         this.bc = new BroadcastChannel(`uwg_room_${code}`);
         this.bc.onmessage = (ev) => {
-          const msg = ev.data as { type?: string; player?: RemotePlayerPacket; id?: string };
+          const msg = ev.data as { type?: string; player?: RemotePlayerPacket; id?: string; by?: string };
           if (!msg) return;
-          if (msg.type === 'state' && msg.player) {
+          if (msg.type === 'kick' && msg.id) {
+            this.handleKickSignal(msg.id, msg.by);
+          } else if (msg.type === 'state' && msg.player) {
             this.upsertRemotePlayer(msg.player);
           } else if (msg.type === 'leave' && msg.id) {
             delete this.remotePlayers[msg.id];
@@ -472,12 +578,23 @@ export class MultiplayerClient {
     }
 
     const lsKey = `uwg_room_peers_${code}`;
+    const kickedKey = `uwg_room_kicked_${code}`;
     this.lsPollTimer = setInterval(() => {
       if (!this.roomCode) return;
       try {
+        const now = Date.now();
+        const rawKicked = localStorage.getItem(kickedKey);
+        if (rawKicked) {
+          const kickedMap = JSON.parse(rawKicked) as Record<string, number>;
+          if (kickedMap[this.localId] && now - kickedMap[this.localId] < 15000) {
+            delete kickedMap[this.localId];
+            localStorage.setItem(kickedKey, JSON.stringify(kickedMap));
+            this.handleKickSignal(this.localId);
+            return;
+          }
+        }
         const raw = localStorage.getItem(lsKey);
         const map = raw ? (JSON.parse(raw) as Record<string, RemotePlayerPacket>) : {};
-        const now = Date.now();
         map[this.localId] = this.buildLocalPacket('state');
         for (const id of Object.keys(map)) {
           if (now - (map[id].updatedAt || 0) > 6000) {
@@ -561,6 +678,7 @@ export class MultiplayerClient {
     this.roomCode = null;
     this.isHost = false;
     this.remotePlayers = {};
+    this.kickedIds = {};
     this.onUiChange();
   }
 

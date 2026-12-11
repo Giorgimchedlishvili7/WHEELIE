@@ -106,7 +106,11 @@ export function CustomizeModal(props: CustomizeModalProps) {
             </div>
           </div>
           <div className="font-mono-num text-base font-black text-amber-300">
-            ${shop.inf ? '∞' : Math.floor(shop.money).toLocaleString()}
+            {shop.moneyDisabled ? (
+              <span className="text-rose-400">Disabled ($0)</span>
+            ) : (
+              `$${shop.inf ? '∞' : Math.floor(shop.money).toLocaleString()}`
+            )}
           </div>
         </div>
 

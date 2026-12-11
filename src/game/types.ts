@@ -40,11 +40,12 @@ export interface BikeSpec {
   colors?: BikeColors;
 }
 
-export type MapName = 'AUTUMN' | 'SNOW' | 'DESERT' | 'NIGHT' | 'STUNT PARK';
+export type MapName = 'AUTUMN' | 'SNOW' | 'DESERT' | 'NIGHT' | 'STUNT PARK' | 'SNOW VILLAGE';
 
 export interface MapTheme {
   name: MapName;
   stunt?: boolean;
+  snowVillage?: boolean;
   sky: [string, string, string];
   foliage: string;
   trunk: string;
@@ -78,7 +79,6 @@ export interface RiderPose {
   fSeat: number;
   hand: number;
   foot: number;
-  noHand: number;
   superman: number;
 }
 
@@ -183,8 +183,11 @@ export interface ShopState {
   money: number;
   owned: string[];
   inf: boolean;
+  moneyDisabled?: boolean;
+  modUnlocked?: boolean;
   secret: boolean;
   golf?: boolean;
+  secretSnowMap?: boolean;
   shown: number;
   chiBatteryOwned: string[];
   chiBatteryEquipped: string[];
@@ -208,7 +211,6 @@ export interface RemotePlayerPacket {
   normalRider: boolean;
   handDrag: number;
   footDrag?: number;
-  noHand?: number;
   superman?: number;
   seatStand: number;
   score: number;

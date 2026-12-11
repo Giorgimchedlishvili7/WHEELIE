@@ -21,6 +21,7 @@ export function sanitizeBikeName(raw: string | null | undefined): string {
 
 export function sanitizeMapName(raw: string | null | undefined): MapName {
   const candidate = String(raw || '').trim().toUpperCase() as MapName;
+  if (candidate === 'SNOW VILLAGE') return 'SNOW';
   return ALLOWED_MAP_NAMES.includes(candidate) ? candidate : 'AUTUMN';
 }
 
@@ -96,6 +97,7 @@ export function mergePersonalBest(
   const mapFieldPairs: Record<MapName, { scoreKey: keyof GlobalLeaderboardRecord; bikeKey: keyof GlobalLeaderboardRecord }> = {
     AUTUMN: { scoreKey: 'autumnScore', bikeKey: 'autumnBike' },
     SNOW: { scoreKey: 'snowScore', bikeKey: 'snowBike' },
+    'SNOW VILLAGE': { scoreKey: 'snowScore', bikeKey: 'snowBike' },
     DESERT: { scoreKey: 'desertScore', bikeKey: 'desertBike' },
     NIGHT: { scoreKey: 'nightScore', bikeKey: 'nightBike' },
     'STUNT PARK': { scoreKey: 'stuntParkScore', bikeKey: 'stuntParkBike' },
@@ -146,6 +148,7 @@ export function extractGlobalRowsForFilter(
         mapBike = r.autumnBike;
         break;
       case 'SNOW':
+      case 'SNOW VILLAGE':
         mapScore = r.snowScore;
         mapBike = r.snowBike;
         break;

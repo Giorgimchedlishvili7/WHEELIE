@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BIKES, CHIBATTERY_MAX_MPH, CHIBATTERY_MAX_SPEED, CUSTOM_COLORS, SECRET_GOLF_CART, SECRET_MTB_BIKE, TRICKS } from './config';
+import {
+  BIKES,
+  CHIBATTERY_MAX_MPH,
+  CHIBATTERY_MAX_SPEED,
+  CUSTOM_COLORS,
+  SECRET_GOLF_CART,
+  SECRET_MTB_BIKE,
+  SECRET_SNOW_MAP,
+  TRICKS,
+} from './config';
 import {
   computeDisplayMph,
   courseHeightAt,
@@ -110,12 +119,21 @@ test('ChiBattery is blocked on gas dirt bikes and boosts electric bikes to 400 M
   assert.equal(getEffectiveSpeedLimits(slate, true, true).maxMph, STUNT_PARK_MAX_MPH);
 });
 
-test('Customization colors cost $200,000 and tricks 1-6 include key 3 Foot Drag', () => {
+test('Customization colors cost $200,000, NO HAND/DOUBLE removed, and tricks 1-4 include key 3 Foot Drag', () => {
   assert.ok(CUSTOM_COLORS.length >= 6);
   for (const col of CUSTOM_COLORS) {
     assert.equal(col.price, 200000);
   }
+  assert.equal(TRICKS[1].name, 'SEAT STAND');
+  assert.equal(TRICKS[2].name, 'HAND DRAG');
   assert.equal(TRICKS[3].name, 'FOOT DRAG');
   assert.equal(TRICKS[3].p.foot, 1);
-  assert.ok(TRICKS[4] && TRICKS[5] && TRICKS[6]);
+  assert.equal(TRICKS[4].name, 'SUPERMAN');
+  assert.equal(TRICKS[5], undefined);
+  assert.equal(TRICKS[6], undefined);
+  const trickNames = Object.values(TRICKS).map((t) => t.name);
+  assert.equal(trickNames.includes('NO HANDER'), false);
+  assert.equal(trickNames.includes('DOUBLE DRAG'), false);
+  assert.equal(SECRET_SNOW_MAP.name, 'SNOW VILLAGE');
+  assert.equal(SECRET_SNOW_MAP.snowVillage, true);
 });

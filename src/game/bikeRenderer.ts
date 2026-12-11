@@ -841,11 +841,6 @@ function drawBlackRider(
     const hd = handDragTarget(nextHip, kv, S2, pose.hand, wheelAngle, wheelRadius);
     const E2 = { x: hd.ex, y: hd.ey };
     drawArm(S2, E2, { x: hd.x, y: hd.y }, hd.x, hd.y, 14, 11, Math.atan2(hd.y - hd.ey, hd.x - hd.ex), SKIN_BACK, 54);
-  } else if (pose.noHand > 0.05) {
-    const nh2x = S2.x - 102 * pose.noHand + (G.x - S2.x) * (1 - pose.noHand);
-    const nh2y = S2.y - 68 * pose.noHand + (G.y - S2.y) * (1 - pose.noHand);
-    const e2 = { x: (S2.x + nh2x) / 2 - 12, y: (S2.y + nh2y) / 2 + 24 };
-    drawArm(S2, e2, { x: nh2x, y: nh2y }, nh2x, nh2y, 14, 11, Math.atan2(nh2y - e2.y, nh2x - e2.x), SKIN_BACK, 50);
   }
 
   // Far-side grey leg & black shoe silhouette staying planted on peg
@@ -977,22 +972,9 @@ function drawBlackRider(
   }
   ctx.restore();
 
-  // Near Arm holding handlebar (or swept outward/back during NO HANDER!)
-  const W_grip = { x: G.x - 9, y: G.y + 3 };
-  const handTarget =
-    pose.noHand > 0.01
-      ? {
-          x: W_grip.x + (S.x - 108 - W_grip.x) * pose.noHand,
-          y: W_grip.y + (S.y - 48 - W_grip.y) * pose.noHand,
-        }
-      : W_grip;
-  const glovePos =
-    pose.noHand > 0.01
-      ? {
-          x: G.x + (handTarget.x - G.x) * pose.noHand,
-          y: G.y + (handTarget.y - G.y) * pose.noHand,
-        }
-      : G;
+  // Near Arm holding handlebar
+  const handTarget = { x: G.x - 9, y: G.y + 3 };
+  const glovePos = G;
   const dx = handTarget.x - S.x;
   const dy = handTarget.y - S.y;
   const d = Math.hypot(dx, dy) || 1;
@@ -1188,18 +1170,7 @@ function drawCornRider(
   const sx = 70;
   const sy = -92;
   const S = { x: sx * c - sy * sn, y: sx * sn + sy * c };
-  const W_grip = { x: G.x - 14, y: G.y + 4 };
-  const W =
-    pose.noHand > 0.01
-      ? {
-          x: W_grip.x + (S.x - 102 - W_grip.x) * pose.noHand,
-          y: W_grip.y + (S.y - 44 - W_grip.y) * pose.noHand,
-        }
-      : W_grip;
-  const glovePos =
-    pose.noHand > 0.01
-      ? { x: G.x + (W.x - G.x) * pose.noHand, y: G.y + (W.y - G.y) * pose.noHand }
-      : G;
+  const W = { x: G.x - 14, y: G.y + 4 };
   const dx = W.x - S.x;
   const dy = W.y - S.y;
   const d = Math.hypot(dx, dy) || 1;
@@ -1214,7 +1185,7 @@ function drawCornRider(
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(glovePos.x, glovePos.y, 22, 0, Math.PI * 2);
+  ctx.arc(G.x, G.y, 22, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 

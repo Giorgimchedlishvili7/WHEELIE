@@ -75,7 +75,12 @@ export function ShopModal(props: ShopModalProps) {
         </p>
 
         <div className="mb-3 font-mono-num text-lg font-black text-amber-300">
-          Balance: ${shop.inf ? '∞' : Math.floor(shop.money).toLocaleString()}
+          Balance:{' '}
+          {shop.moneyDisabled ? (
+            <span className="text-rose-400">Disabled ($0)</span>
+          ) : (
+            `$${shop.inf ? '∞' : Math.floor(shop.money).toLocaleString()}`
+          )}
         </div>
 
         <div className="divide-y divide-stone-800">

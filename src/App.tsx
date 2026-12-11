@@ -1,8 +1,9 @@
 import type { User } from 'firebase/auth';
-import { Globe, LogIn, MapPin, Palette, Pause, ShoppingBag, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Globe, LogIn, MapPin, Palette, Pause, Shield, ShoppingBag, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CustomizeModal } from './components/CustomizeModal';
 import { LeaderboardModal, type LeaderboardFilter } from './components/LeaderboardModal';
+import { ModMenuModal } from './components/ModMenuModal';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { PasswordModal } from './components/PasswordModal';
 import { ShopModal } from './components/ShopModal';
@@ -20,6 +21,7 @@ import {
   PHYSICS,
   SECRET_GOLF_CART,
   SECRET_MTB_BIKE,
+  SECRET_SNOW_MAP,
   TRICKS,
   ZERO_POSE,
 } from './game/config';
@@ -71,6 +73,7 @@ import type {
   InputState,
   LocalRunEntry,
   MapName,
+  MapTheme,
   Particle,
   RemotePlayerPacket,
   RiderPose,
@@ -126,8 +129,11 @@ function loadShopState(): ShopState {
       money: Number(sv.money) || 0,
       owned: Array.isArray(sv.owned) ? sv.owned : [],
       inf: !!sv.inf,
+      moneyDisabled: !!sv.moneyDisabled,
+      modUnlocked: !!sv.modUnlocked,
       secret: !!sv.secret,
       golf: !!sv.golf,
+      secretSnowMap: !!sv.secretSnowMap,
       shown: Math.floor(Number(sv.money) || 0),
       chiBatteryOwned: Array.isArray(sv.chiBatteryOwned) ? sv.chiBatteryOwned : [],
       chiBatteryEquipped: Array.isArray(sv.chiBatteryEquipped) ? sv.chiBatteryEquipped : [],
@@ -139,8 +145,11 @@ function loadShopState(): ShopState {
       money: 0,
       owned: [],
       inf: false,
+      moneyDisabled: false,
+      modUnlocked: false,
       secret: false,
       golf: false,
+      secretSnowMap: false,
       shown: 0,
       chiBatteryOwned: [],
       chiBatteryEquipped: [],
@@ -187,6 +196,14 @@ export default function App() {
     mapName: MapName;
   } | null>(null);
 
+  const [secretSnowUnlocked, setSecretSnowUnlocked] = useState<boolean>(() => !!initialShop.secretSnowMap);
+  const availableMaps = useMemo(
+    () => (secretSnowUnlocked ? [...MAPS, SECRET_SNOW_MAP] : MAPS),
+    [secretSnowUnlocked],
+  );
+  const mapsRef = useRef<MapTheme[]>(availableMaps);
+  mapsRef.current = availableMaps;
+
   // Modals & customization refresh tick
   const [shopOpen, setShopOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
@@ -194,10 +211,11 @@ export default function App() {
   const [lbOpen, setLbOpen] = useState(false);
   const [mpOpen, setMpOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const [modOpen, setModOpen] = useState(false);
   const modalOpenRef = useRef(false);
   const dirtyRenderRef = useRef(true);
   const ensureLoopRef = useRef<(() => void) | null>(null);
-  modalOpenRef.current = shopOpen || customOpen || lbOpen || mpOpen || pwOpen;
+  modalOpenRef.current = shopOpen || customOpen || lbOpen || mpOpen || pwOpen || modOpen;
 
   // Leaderboard & Firebase state
   const [lbFilter, setLbFilter] = useState<LeaderboardFilter>('ALL');
@@ -311,7 +329,9 @@ export default function App() {
     const s = shopRef.current;
     s.shown = Math.floor(s.money);
     if (btnShopRef.current) {
-      btnShopRef.current.textContent = `Shop $${s.inf ? '∞' : s.shown}`;
+      btnShopRef.current.textContent = s.moneyDisabled
+        ? 'Shop OFF'
+        : `Shop $${s.inf ? '∞' : s.shown}`;
     }
   }, []);
 
@@ -331,7 +351,7 @@ export default function App() {
     else if (mode === 'START') document.body.dataset.state = 'title';
     else if (mode === 'PLAYING') document.body.dataset.state = 'playing';
     else document.body.dataset.state = 'gameover';
-  }, [mode, paused, customVersion, currentBikeIdx, mapIdx, shopOpen, customOpen, lbOpen, mpOpen, pwOpen]);
+  }, [mode, paused, customVersion, currentBikeIdx, mapIdx, shopOpen, customOpen, lbOpen, mpOpen, pwOpen, modOpen]);
 
   // Multiplayer client instance
   const mpRef = useRef<MultiplayerClient | null>(null);
@@ -356,7 +376,6 @@ export default function App() {
           handDrag: s.pose.hand,
           seatStand: s.pose.fSeat,
           footDrag: s.pose.foot,
-          noHand: s.pose.noHand,
           superman: s.pose.superman,
           score: s.currentScore,
           mode: s.mode,
@@ -541,7 +560,7 @@ export default function App() {
     s.suspension = { rearComp: 0, rearVel: 0, frontComp: 0, frontVel: 0 };
     s.input = { gas: false, brake: false, leanBack: false, leanForward: false, stoppie: false };
     s.keyHeld = { s: false, shift: false };
-    if (MAPS[s.mapIndex]?.stunt) {
+    if (mapsRef.current[s.mapIndex]?.stunt) {
       s.stunt = createInitialStunt(s.worldX);
     }
 
@@ -583,7 +602,7 @@ export default function App() {
       }
 
       persistShop();
-      const mapName = (MAPS[s.mapIndex] || MAPS[0]).name;
+      const mapName = (mapsRef.current[s.mapIndex] || mapsRef.current[0]).name;
       const bikeName = (bikesRef.current[s.bikeIndex] || bikesRef.current[0]).name;
       const rank = submitRunScore(s.currentScore, mapName, bikeName, s.bestTime);
 
@@ -602,20 +621,21 @@ export default function App() {
 
   const cycleMap = useCallback(() => {
     const s = simRef.current;
+    const mapList = mapsRef.current;
     const wasPlaying = s.mode === 'PLAYING';
     if (wasPlaying && s.currentScore > 0) {
-      const mapName = (MAPS[s.mapIndex] || MAPS[0]).name;
+      const mapName = (mapList[s.mapIndex] || mapList[0]).name;
       const bikeName = (bikesRef.current[s.bikeIndex] || bikesRef.current[0]).name;
       submitRunScore(s.currentScore, mapName, bikeName, s.bestTime);
     }
-    const nextIdx = (s.mapIndex + 1) % MAPS.length;
+    const nextIdx = (s.mapIndex + 1) % mapList.length;
     s.mapIndex = nextIdx;
     setMapIdx(nextIdx);
     s.stunt = createInitialStunt(s.worldX);
-    if (MAPS[nextIdx]?.stunt) {
+    if (mapList[nextIdx]?.stunt) {
       showToast('STUNT PARK (50 MPH LIMIT): hit ramps, flip with A/D or SPACE!', 'text-sky-300');
     } else {
-      showToast(`MAP: ${MAPS[nextIdx].name}`, 'text-amber-300');
+      showToast(`MAP: ${mapList[nextIdx].name}`, 'text-amber-300');
     }
     if (wasPlaying) startGame();
   }, [showToast, startGame, submitRunScore]);
@@ -688,7 +708,7 @@ export default function App() {
     const getBikeAnchorX = () => Math.round((canvas.clientWidth || window.innerWidth) * 0.48);
     const getBikeRoadY = () => {
       const s = simRef.current;
-      return MAPS[s.mapIndex]?.stunt ? getRoadSurfaceY() - (s.stunt.y - s.stunt.camH) : getRoadSurfaceY();
+      return mapsRef.current[s.mapIndex]?.stunt ? getRoadSurfaceY() - (s.stunt.y - s.stunt.camH) : getRoadSurfaceY();
     };
 
     const spawnSmokeOrSpark = (x: number, y: number, type: 'smoke' | 'spark') => {
@@ -729,9 +749,11 @@ export default function App() {
     const addScore = (n: number) => {
       const s = simRef.current;
       s.currentScore += n;
-      shopRef.current.money += n * 0.08;
-      if (Math.floor(shopRef.current.money) !== shopRef.current.shown) {
-        callbacksRef.current.updateShopButtonText();
+      if (!shopRef.current.moneyDisabled) {
+        shopRef.current.money += n * 0.08;
+        if (Math.floor(shopRef.current.money) !== shopRef.current.shown) {
+          callbacksRef.current.updateShopButtonText();
+        }
       }
       if (hudCurrentScoreRef.current) hudCurrentScoreRef.current.textContent = String(Math.floor(s.currentScore));
       if (Math.floor(s.currentScore) > s.highScore) {
@@ -1038,13 +1060,13 @@ export default function App() {
         s.worldX += idleSpeed * dt;
         s.rearWheelRot += (idleSpeed / bike.wheelRadius) * dt;
         s.frontWheelRot = s.rearWheelRot;
-        if (MAPS[s.mapIndex]?.stunt && s.mode === 'START') s.stunt.origin = s.worldX;
+        if (mapsRef.current[s.mapIndex]?.stunt && s.mode === 'START') s.stunt.origin = s.worldX;
         soundRef.current?.updateEngine(0, false, bike.soundType);
         return;
       }
 
       const hasChiBattery = supportsChiBattery(bike) && shopRef.current.chiBatteryEquipped.includes(bike.id);
-      const isStuntMap = !!MAPS[s.mapIndex]?.stunt;
+      const isStuntMap = !!mapsRef.current[s.mapIndex]?.stunt;
       const { maxMph, maxSpeed, accel } = getEffectiveSpeedLimits(bike, isStuntMap, hasChiBattery);
 
       const stoppieActive = s.input.stoppie && s.wheelAngle < 0.05;
@@ -1295,7 +1317,6 @@ export default function App() {
           remotePose.fSeat = p.renderSeatStand;
         }
         if (typeof p.footDrag === 'number') remotePose.foot = p.footDrag;
-        if (typeof p.noHand === 'number') remotePose.noHand = p.noHand;
         if (typeof p.superman === 'number') remotePose.superman = p.superman;
 
         drawContactShadow(ctx, screenX, roadY, remoteBike.wheelbase * remoteBike.scale, p.renderWheelAngle, 0);
@@ -1349,7 +1370,8 @@ export default function App() {
       const h = canvas.clientHeight || window.innerHeight;
       const roadY = getRoadSurfaceY();
       const anchorX = getBikeAnchorX();
-      const isStuntMap = !!MAPS[s.mapIndex]?.stunt;
+      const activeTheme = mapsRef.current[s.mapIndex] || mapsRef.current[0];
+      const isStuntMap = !!activeTheme?.stunt;
 
       ctx.save();
       if (s.shakeTime > 0) {
@@ -1366,7 +1388,7 @@ export default function App() {
       if (isStuntMap) {
         drawStuntScenery(ctx, w, h, roadY, s.worldX, anchorX, s.stunt, courseHeightAt);
       } else {
-        drawScenery(ctx, w, h, roadY, s.worldX, s.mapIndex, s.speed, s.mode);
+        drawScenery(ctx, w, h, roadY, s.worldX, activeTheme, s.speed, s.mode);
       }
 
       // Dynamic contact shadow
@@ -1453,9 +1475,7 @@ export default function App() {
       if (code === 'Digit1' || code === 'Numpad1') return 1;
       if (code === 'Digit2' || code === 'Numpad2') return 2;
       if (code === 'Digit3' || code === 'Numpad3') return 3;
-      if (code === 'Digit4' || code === 'Numpad4') return 4;
-      if (code === 'Digit5' || code === 'Numpad5') return 5;
-      if (code === 'Digit6' || code === 'Numpad6') return 6;
+      if (code === 'Digit4' || code === 'Numpad4' || code === 'Digit5' || code === 'Numpad5') return 4;
       return 0;
     };
 
@@ -1492,6 +1512,7 @@ export default function App() {
         setCustomOpen(false);
         setMpOpen(false);
         setPwOpen(false);
+        setModOpen(false);
         callbacksRef.current.togglePause();
       } else if (code === 'KeyP') {
         callbacksRef.current.togglePause();
@@ -1721,6 +1742,10 @@ export default function App() {
   const handleBuyBike = (idx: number) => {
     const b = bikes[idx];
     if (!b) return;
+    if (shopRef.current.moneyDisabled) {
+      showToast('MONEY IS DISABLED!', 'text-red-300');
+      return;
+    }
     if (shopRef.current.inf || shopRef.current.money >= b.price) {
       if (!shopRef.current.inf) shopRef.current.money -= b.price;
       shopRef.current.owned = [...shopRef.current.owned, b.id];
@@ -1741,6 +1766,10 @@ export default function App() {
     }
     const sh = shopRef.current;
     if (sh.chiBatteryOwned.includes(bikeId)) return;
+    if (sh.moneyDisabled) {
+      showToast('MONEY IS DISABLED!', 'text-red-300');
+      return;
+    }
     if (!sh.inf && sh.money < CHIBATTERY_PRICE) {
       showToast('NOT ENOUGH MONEY!', 'text-red-300');
       return;
@@ -1780,6 +1809,10 @@ export default function App() {
     const sh = shopRef.current;
     const ownedList = sh.colorsOwned[bikeId] || [];
     if (ownedList.includes(colorId)) return;
+    if (sh.moneyDisabled) {
+      showToast('MONEY IS DISABLED!', 'text-red-300');
+      return;
+    }
     if (!sh.inf && sh.money < color.price) {
       showToast('NOT ENOUGH MONEY!', 'text-red-300');
       return;
@@ -1889,13 +1922,81 @@ export default function App() {
       showToast('NEW RIDE UNLOCKED: GOLF CART!', 'text-amber-300');
     } else if (cleanCode === '0412') {
       shopRef.current.inf = true;
+      shopRef.current.moneyDisabled = false;
       persistShop();
       updateShopButtonText();
       setCustomVersion((v) => v + 1);
       showToast('INFINITE MONEY UNLOCKED!', 'text-emerald-300');
+    } else if (cleanCode === '123321') {
+      shopRef.current.inf = false;
+      persistShop();
+      updateShopButtonText();
+      setCustomVersion((v) => v + 1);
+      showToast('INFINITE MONEY DISABLED!', 'text-amber-300');
+    } else if (cleanCode === '1234') {
+      shopRef.current.moneyDisabled = true;
+      shopRef.current.inf = false;
+      shopRef.current.money = 0;
+      persistShop();
+      updateShopButtonText();
+      setCustomVersion((v) => v + 1);
+      showToast('MONEY DISABLED!', 'text-red-300');
+    } else if (cleanCode === 'giorgi') {
+      shopRef.current.modUnlocked = true;
+      persistShop();
+      setCustomVersion((v) => v + 1);
+      setModOpen(true);
+      showToast('GIORGI MOD MENU OPENED!', 'text-fuchsia-300');
     } else {
       showToast('WRONG PASSWORD', 'text-red-300');
     }
+  };
+
+  // Mod Menu actions
+  const handleModSetMoney = (amount: number) => {
+    const safeAmt = Math.max(0, Math.min(999999999, Math.floor(amount)));
+    shopRef.current.moneyDisabled = false;
+    shopRef.current.inf = false;
+    shopRef.current.money = safeAmt;
+    persistShop();
+    updateShopButtonText();
+    setCustomVersion((v) => v + 1);
+    showToast(`MONEY SET TO $${safeAmt.toLocaleString()}!`, 'text-amber-300');
+  };
+
+  const handleModToggleInfMoney = () => {
+    const nextInf = !shopRef.current.inf;
+    shopRef.current.inf = nextInf;
+    shopRef.current.moneyDisabled = false;
+    persistShop();
+    updateShopButtonText();
+    setCustomVersion((v) => v + 1);
+    showToast(nextInf ? 'INFINITE MONEY ENABLED!' : 'INFINITE MONEY DISABLED!', 'text-emerald-300');
+  };
+
+  const handleModDisableMoney = () => {
+    shopRef.current.moneyDisabled = true;
+    shopRef.current.inf = false;
+    shopRef.current.money = 0;
+    persistShop();
+    updateShopButtonText();
+    setCustomVersion((v) => v + 1);
+    showToast('MONEY DISABLED!', 'text-red-300');
+  };
+
+  const handleActivateSecretSnowMap = () => {
+    shopRef.current.secretSnowMap = true;
+    persistShop();
+    setSecretSnowUnlocked(true);
+    const nextMaps = [...MAPS, SECRET_SNOW_MAP];
+    mapsRef.current = nextMaps;
+    const secretIdx = nextMaps.length - 1;
+    simRef.current.mapIndex = secretIdx;
+    setMapIdx(secretIdx);
+    simRef.current.stunt = createInitialStunt(simRef.current.worldX);
+    setCustomVersion((v) => v + 1);
+    setModOpen(false);
+    showToast('SECRET MAP: SNOW VILLAGE!', 'text-sky-300');
   };
 
   // Multiplayer actions
@@ -1908,7 +2009,7 @@ export default function App() {
 
   void customVersion;
   const currentBike = bikes[currentBikeIdx] || bikes[0];
-  const currentMap = MAPS[mapIdx] || MAPS[0];
+  const currentMap = availableMaps[mapIdx] || availableMaps[0];
   const activeChi = supportsChiBattery(currentBike) && shopRef.current.chiBatteryEquipped.includes(currentBike.id);
   const activeColorHex = shopRef.current.colorEquipped[currentBike.id]
     ? CUSTOM_COLORS.find((c) => c.id === shopRef.current.colorEquipped[currentBike.id])?.hex || currentBike.swatch
@@ -2015,7 +2116,11 @@ export default function App() {
               className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[10px] sm:text-xs font-black border border-amber-300 shadow whitespace-nowrap cursor-pointer"
             >
               <ShoppingBag className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span ref={btnShopRef}>Shop ${shopRef.current.inf ? '∞' : shopRef.current.shown}</span>
+              <span ref={btnShopRef}>
+                {shopRef.current.moneyDisabled
+                  ? 'Shop OFF'
+                  : `Shop $${shopRef.current.inf ? '∞' : shopRef.current.shown}`}
+              </span>
             </button>
             <button
               type="button"
@@ -2046,6 +2151,17 @@ export default function App() {
               <span className="sm:hidden">{mpClient?.roomCode ? mpClient.roomCode : 'Live'}</span>
               <span className="hidden sm:inline">{mpClient?.roomCode ? `Room ${mpClient.roomCode}` : 'Multiplayer'}</span>
             </button>
+            {shopRef.current.modUnlocked ? (
+              <button
+                type="button"
+                onClick={() => setModOpen(true)}
+                aria-label="Giorgi Mod Menu"
+                className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[10px] sm:text-xs font-black border border-fuchsia-300 shadow whitespace-nowrap cursor-pointer"
+              >
+                <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span>Mod</span>
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => togglePause()}
@@ -2142,11 +2258,11 @@ export default function App() {
               </div>
               <div className="flex items-center justify-between gap-3 text-left">
                 <span>Stoppie / Wheelie Combos</span>
-                <span className="font-mono-num text-amber-300 font-bold shrink-0">Shift+S · 1–6</span>
+                <span className="font-mono-num text-amber-300 font-bold shrink-0">Shift+S · 1–4</span>
               </div>
               <div className="flex items-center justify-between gap-3 text-left">
-                <span>Foot Drag / No Hander / Super</span>
-                <span className="font-mono-num text-sky-300 font-bold shrink-0">3 · 4 · 5 · 6</span>
+                <span>Seat / Hand / Foot Drag / Super</span>
+                <span className="font-mono-num text-sky-300 font-bold shrink-0">1 · 2 · 3 · 4</span>
               </div>
               <div className="flex items-center justify-between gap-3 text-left">
                 <span>Bike / Helmet / Rider / Pause</span>
@@ -2246,9 +2362,7 @@ export default function App() {
               { id: 1, label: 'Seat' },
               { id: 2, label: 'Hand' },
               { id: 3, label: 'Foot' },
-              { id: 4, label: 'No Hand' },
-              { id: 5, label: 'Super' },
-              { id: 6, label: 'Double' },
+              { id: 4, label: 'Super' },
             ].map((tr) => (
               <button
                 key={tr.id}
@@ -2398,6 +2512,22 @@ export default function App() {
         open={pwOpen}
         onSubmit={handleSecretSubmit}
         onClose={() => setPwOpen(false)}
+      />
+
+      <ModMenuModal
+        open={modOpen}
+        inServer={!!mpClient?.roomCode}
+        roomCode={mpClient?.roomCode || null}
+        remotePlayers={remoteList}
+        bikes={bikes}
+        shop={shopRef.current}
+        isSecretMapActive={currentMap.name === SECRET_SNOW_MAP.name}
+        onKickPlayer={(playerId) => mpClient?.kickPlayer(playerId)}
+        onSetMoney={handleModSetMoney}
+        onToggleInfMoney={handleModToggleInfMoney}
+        onDisableMoney={handleModDisableMoney}
+        onActivateSecretMap={handleActivateSecretSnowMap}
+        onClose={() => setModOpen(false)}
       />
     </div>
   );
